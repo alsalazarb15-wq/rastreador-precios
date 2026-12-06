@@ -6,10 +6,12 @@ Corre gratis en **GitHub Actions**. No necesitas un servidor ni dejar tu computa
 
 | Tienda | Cómo se rastrea | Cobertura |
 |---|---|---|
-| Éxito, Carulla, Olímpica, D1, Jumbo, Metro | API pública de catálogo (VTEX) | Catálogo completo en cada ejecución |
+| Carulla, Olímpica, D1, Jumbo | API pública de catálogo (VTEX) | Catálogo completo en cada ejecución |
 | Alkosto, Ktronix, Falabella, Homecenter | Mapa del sitio + página de cada producto | Por tandas: el catálogo completo se recorre en varios días. Tus productos vigilados se revisan en cada ejecución |
 | Mercado Libre | API oficial, por búsquedas y categorías | Lo que definas (tiene millones de publicaciones de terceros y no se puede recorrer entero) |
 | Ara | — | No tiene catálogo con precios en la web (solo app y folletos), así que no se puede rastrear |
+| Éxito | — | Bloquea con Cloudflare las consultas automáticas desde servidores (HTTP 403). Desactivada |
+| Metro | — | Su dominio no responde. Desactivada (usa Jumbo, del mismo grupo) |
 
 Para agregar otra tienda que use VTEX (Pepe Ganga, Panamericana, Locatel, etc.), basta con añadirla en `config.yaml` con `tipo: vtex`.
 

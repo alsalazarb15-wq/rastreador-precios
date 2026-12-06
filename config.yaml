@@ -48,7 +48,9 @@ tiendas:
     nombre: Éxito
     tipo: vtex
     url: https://www.exito.com
-    activa: true
+    # Desactivada: Éxito bloquea con Cloudflare ("Just a moment…", HTTP 403) las consultas
+    # automáticas desde los servidores de GitHub. Vigila sus productos en Carulla (mismo grupo).
+    activa: false
 
   - id: carulla
     nombre: Carulla
@@ -71,14 +73,15 @@ tiendas:
   - id: jumbo
     nombre: Jumbo
     tipo: vtex
-    url: https://www.tiendasjumbo.co
+    url: https://www.jumbocolombia.com
     activa: true
 
   - id: metro
     nombre: Metro
     tipo: vtex
     url: https://www.tiendasmetro.co
-    activa: true
+    # Desactivada: el dominio no responde (Cencosud maneja Metro y Jumbo en la misma plataforma; usa Jumbo).
+    activa: false
 
   - id: alkosto
     nombre: Alkosto
@@ -86,7 +89,7 @@ tiendas:
     url: https://www.alkosto.com
     sitemaps: [https://www.alkosto.com/sitemap-productos.xml]
     patron_url: "/p/"
-    paginas_por_ejecucion: 4000
+    paginas_por_ejecucion: 10000
     activa: true
 
   - id: ktronix
@@ -95,7 +98,7 @@ tiendas:
     url: https://www.ktronix.com
     # sin "sitemaps": se descubren en robots.txt
     patron_url: "/p/"
-    paginas_por_ejecucion: 3000
+    paginas_por_ejecucion: 8500
     activa: true
 
   - id: falabella
@@ -104,7 +107,7 @@ tiendas:
     url: https://www.falabella.com.co
     patron_url: "/product/"
     filtro_sitemap: "product"
-    paginas_por_ejecucion: 5000
+    paginas_por_ejecucion: 14000
     activa: true
 
   - id: homecenter
@@ -113,7 +116,7 @@ tiendas:
     url: https://www.homecenter.com.co
     patron_url: "/product/"
     filtro_sitemap: "product"
-    paginas_por_ejecucion: 4000
+    paginas_por_ejecucion: 12000
     activa: true
 
   - id: mercadolibre
