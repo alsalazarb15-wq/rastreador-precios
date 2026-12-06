@@ -89,12 +89,18 @@ def cmd_publicar(cfg, a):
 
 def cmd_probar(cfg, a):
     from .extraer import extraer_producto
-    cliente = Cliente(intervalo=0)
-    html = cliente.texto(a.url)
-    if html is None:
-        print("No se pudo descargar la página (bloqueo o error de red).")
+    cliente = Cliente(intervalo=0, reintentos=1)
+    r = cliente.get(a.url)
+    if r is None:
+        print("Sin conexión con la tienda.")
         sys.exit(1)
-    print(json.dumps(extraer_producto(html, a.url), ensure_ascii=False, indent=2))
+    print(f"HTTP {r.status_code} · servidor: {r.headers.get('server', '?')} · "
+          f"tipo: {r.headers.get('content-type', '?')} · {len(r.content)} bytes")
+    if r.status_code >= 400:
+        print(r.text[:600])
+        sys.exit(1)
+    datos = extraer_producto(r.text, a.url)
+    print(json.dumps(datos, ensure_ascii=False, indent=2) if datos else r.text[:600])
 
 
 def cmd_correo_prueba(cfg, a):
