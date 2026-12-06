@@ -116,7 +116,8 @@
   async function historial(tienda, id, shard) {
     const k = tienda + "/" + shard;
     if (!historiales[k]) historiales[k] = json(`datos/historial/${tienda}/${shard}.json`).catch(() => ({}));
-    return (await historiales[k])[id] || [];
+    const r = (await historiales[k])[id];
+    return Array.isArray(r) ? {u: "", h: r} : (r || {u: "", h: []});
   }
 
   function grafico(puntos) {
@@ -168,7 +169,8 @@
     det.addEventListener("click", (e) => e.stopPropagation());
     det.appendChild(el("div", "mut peq", "Cargando historial…"));
     item.appendChild(det);
-    const pts = await historial(datos.tienda, datos.id, datos.shard);
+    const reg = await historial(datos.tienda, datos.id, datos.shard);
+    const pts = reg.h;
     det.textContent = "";
     if (pts.length) {
       det.appendChild(grafico(pts));
@@ -186,7 +188,7 @@
     } else {
       det.appendChild(el("div", "mut peq", "Sin historial todavía."));
     }
-    const u = segura(datos.url);
+    const u = segura(datos.url || reg.u);
     if (u) {
       const a = el("a", "", "Ver en la tienda ↗"); a.href = u; a.target = "_blank"; a.rel = "noopener";
       const p = el("p"); p.appendChild(a); det.appendChild(p);
@@ -261,7 +263,13 @@
 
   // ---------- buscador ----------
   async function indice(t) {
-    if (!indices[t]) indices[t] = json(`datos/indice/${t}.json`).then(filas => filas.map(f => ({f, n: norm(f[1])}))).catch(() => []);
+    if (!indices[t]) {
+      const info = resumen.tiendas.find(x => x.id === t) || {};
+      const partes = info.partes || 1;
+      indices[t] = Promise.all(Array.from({length: partes}, (_, n) =>
+        json(`datos/indice/${t}/${n}.json`).catch(() => [])))
+        .then(bloques => bloques.flat().map(f => ({f, n: norm(f[1])})));
+    }
     return indices[t];
   }
 
@@ -273,7 +281,7 @@
     const tiendas = sel ? [sel] : resumen.tiendas.map(x => x.id);
     const donde = sel ? (nombres[sel] || sel) : "todas las tiendas";
     if (!palabras.length) { lista.textContent = ""; $("s-cuenta").textContent = "Escribe para buscar en " + donde + "."; return; }
-    $("s-cuenta").textContent = "Cargando catálogo de " + donde + "…";
+    $("s-cuenta").textContent = "Cargando catálogo de " + donde + "… (la primera búsqueda tarda unos segundos)";
     const idxs = await Promise.all(tiendas.map(indice));
     if (yo !== turno) return;
     const r = [];
@@ -283,19 +291,18 @@
     lista.textContent = "";
     if (!r.length) lista.appendChild(el("div", "vacio", "Sin resultados."));
     r.slice(0, 100).forEach(({f, t}) => {
-      const [id, nombre, precio, plista, url, ultima, pmin, pmax, disp, shard] = f;
+      const [id, nombre, precio, pmin, pmax, disp, shard] = f;
       const it = el("div", "item");
       const izq = el("div");
       const nom = el("div", "nom", nombre);
       if (!disp) nom.appendChild(el("span", "badge b-ago", "agotado"));
       if (pmin != null && precio <= pmin && pmax > pmin) nom.appendChild(el("span", "badge b-min", "en su mínimo"));
       izq.appendChild(nom);
-      izq.appendChild(el("div", "mut peq", `${nombres[t] || t} · mín ${fmt(pmin)} · máx ${fmt(pmax)} · visto ${ultima}`));
+      izq.appendChild(el("div", "mut peq", `${nombres[t] || t} · mín ${fmt(pmin)} · máx ${fmt(pmax)}`));
       const der = el("div", "pre");
-      if (plista) { der.appendChild(el("s", "", fmt(plista))); der.appendChild(el("br")); }
       der.appendChild(el("b", "", fmt(precio)));
       it.append(izq, der);
-      it.addEventListener("click", () => abrirDetalle(it, {tienda: t, id, shard, url}));
+      it.addEventListener("click", () => abrirDetalle(it, {tienda: t, id, shard}));
       lista.appendChild(it);
     });
   }

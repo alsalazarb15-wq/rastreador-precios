@@ -16,10 +16,18 @@ from . import alertas
 from .almacen import ahora_iso
 
 log = logging.getLogger(__name__)
-SHARDS = 64
+SHARDS = 256
+FILAS_POR_PARTE = 40000
 DIAS_INDICE = 45        # productos no vistos en este tiempo salen del buscador
 DIAS_BAJADAS = 14       # ventana de "bajadas recientes" del tablero
 MAX_BAJADAS = 6000
+
+
+def _n(v):
+    """Precio como entero cuando no tiene decimales (archivos más livianos)."""
+    if v is None:
+        return None
+    return int(v) if float(v).is_integer() else round(v, 2)
 
 
 def shard(id_local):
@@ -76,7 +84,7 @@ def exportar(bases, nombres, dir_salida, cfg_alertas):
     datos = Path(dir_salida) / "datos"
     if datos.exists():
         shutil.rmtree(datos)
-    (datos / "indice").mkdir(parents=True)
+    datos.mkdir(parents=True)
     ahora = datetime.now(timezone.utc)
     corte_indice = _iso(ahora - timedelta(days=DIAS_INDICE))
     corte_bajadas = _iso(ahora - timedelta(days=DIAS_BAJADAS))
@@ -94,28 +102,37 @@ def exportar(bases, nombres, dir_salida, cfg_alertas):
             "id": tienda, "nombre": nombre, "productos": n_prod, "bajadas_24h": b24,
             "ultima": dict(ult) if ult else None,
         })
-        # índice para el buscador
+        # índice para el buscador, en partes de hasta FILAS_POR_PARTE filas
         filas = con.execute(
-            "SELECT id, nombre, precio, precio_lista, url, ultima_vez, precio_min, precio_max, disponible "
+            "SELECT id, nombre, precio, precio_min, precio_max, disponible "
             "FROM productos WHERE ultima_vez > ? ORDER BY nombre", (corte_indice,)).fetchall()
-        indice = []
-        for f in filas:
-            loc = f["id"].split(":", 1)[1]
-            indice.append([loc, (f["nombre"] or "")[:100], f["precio"], f["precio_lista"], f["url"] or "",
-                           (f["ultima_vez"] or "")[:10], f["precio_min"], f["precio_max"],
-                           f["disponible"], shard(loc)])
-        (datos / "indice" / f"{tienda}.json").write_text(
-            json.dumps(indice, ensure_ascii=False, separators=(",", ":")), "utf-8")
-        # historial por fragmentos
+        dir_i = datos / "indice" / tienda
+        dir_i.mkdir(parents=True)
+        partes = max(1, -(-len(filas) // FILAS_POR_PARTE))
+        for n in range(partes):
+            bloque = []
+            for f in filas[n * FILAS_POR_PARTE:(n + 1) * FILAS_POR_PARTE]:
+                loc = f["id"].split(":", 1)[1]
+                bloque.append([loc, (f["nombre"] or "")[:90], _n(f["precio"]), _n(f["precio_min"]),
+                               _n(f["precio_max"]), f["disponible"], shard(loc)])
+            (dir_i / f"{n}.json").write_text(
+                json.dumps(bloque, ensure_ascii=False, separators=(",", ":")), "utf-8")
+        resumen["tiendas"][-1]["partes"] = partes
+        # historial por fragmentos: {id: {"u": url, "h": [[fecha, precio], ...]}}
         dir_h = datos / "historial" / tienda
         dir_h.mkdir(parents=True)
         fragmentos = [dict() for _ in range(SHARDS)]
+        for pid, url in con.execute("SELECT id, url FROM productos WHERE ultima_vez > ?", (corte_indice,)):
+            loc = pid.split(":", 1)[1]
+            fragmentos[shard(loc)][loc] = {"u": url or "", "h": []}
         for c in con.execute("SELECT id, fecha, precio_nuevo FROM cambios "
                              "WHERE tipo IN ('nuevo','baja','sube') ORDER BY fecha"):
             loc = c[0].split(":", 1)[1]
-            fragmentos[shard(loc)].setdefault(loc, []).append([c[1][:16], c[2]])
+            reg = fragmentos[shard(loc)].get(loc)
+            if reg is not None:
+                reg["h"].append([c[1][:16], _n(c[2])])
         for i, frag in enumerate(fragmentos):
-            (dir_h / f"{i}.json").write_text(json.dumps(frag, separators=(",", ":")), "utf-8")
+            (dir_h / f"{i}.json").write_text(json.dumps(frag, ensure_ascii=False, separators=(",", ":")), "utf-8")
         todas_bajadas += [b for b in _bajadas(con, tienda, nombre, corte_bajadas) if b["pct"] <= tope]
 
     todas_bajadas.sort(key=lambda b: -b["pct"])

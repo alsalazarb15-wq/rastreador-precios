@@ -23,6 +23,7 @@ class ClienteFalso:
         self.fallos = 0
         self.s = None
         self.urls = []
+        self.ignora_precio = set()
 
     # ---- VTEX ----
     def json(self, url, **kw):
@@ -37,10 +38,10 @@ class ClienteFalso:
         cat = next(f for f in fqs if f.startswith("C:"))
         prods = self.precios_vtex.get(cat, [])
         rango = next((f for f in fqs if f.startswith("P:")), None)
-        if rango:
+        if rango and cat not in self.ignora_precio:
             lo, hi = map(float, re.findall(r"[\d.]+", rango))
             prods = [p for p in prods if lo <= p[2] * self.factor <= hi]
-        prods = sorted(prods, key=lambda p: p[2])
+        prods = sorted(prods, key=lambda p: p[2], reverse="DESC" in q.get("O", [""])[0])
         d, h = int(q["_from"][0]), int(q["_to"][0])
         if d >= 2500:
             return None, Resp(400)

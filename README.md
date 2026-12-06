@@ -68,7 +68,7 @@ Todo se ajusta editando `config.yaml` en GitHub (abre el archivo y haz clic en e
 - **Bajadas** muestra las de los últimos 14 días, con filtros por tienda, % mínimo y "solo mínimos históricos".
 - **Buscar producto** busca en una tienda o en todas a la vez y ordena del más barato al más caro. Toca un producto para ver su gráfica e historial.
 
-**Historial completo**: cada tienda tiene su base SQLite en la rama `datos`, carpeta `bd/`. Puedes descargar el archivo `.db.gz` y abrirlo con [DB Browser for SQLite](https://sqlitebrowser.org). La tabla `cambios` registra cada subida y bajada con fecha y hora.
+**Historial completo**: cada tienda tiene su base SQLite en **Releases → Bases de datos** (archivos `.db.gz`). Puedes descargarla y abrirla con [DB Browser for SQLite](https://sqlitebrowser.org). La tabla `cambios` registra cada subida y bajada con fecha y hora.
 
 ---
 

@@ -96,37 +96,46 @@ class Vtex:
         self.completo = True
         self.extra = f"&sc={cfg['canal']}" if cfg.get("canal") else ""
 
-    def _url(self, fqs, desde, hasta):
+    def _url(self, fqs, desde, hasta, orden="OrderByPriceASC"):
         q = "&".join("fq=" + quote(f, safe=":/[]") for f in fqs)
         return (f"{self.base}/api/catalog_system/pub/products/search?{q}"
-                f"&O=OrderByPriceASC&_from={desde}&_to={hasta}{self.extra}")
+                f"&O={orden}&_from={desde}&_to={hasta}{self.extra}")
 
-    def _pagina(self, fqs, desde):
-        datos, resp = self.cliente.json(self._url(fqs, desde, desde + POR_PAGINA - 1))
+    def _pagina(self, fqs, desde, orden="OrderByPriceASC"):
+        datos, resp = self.cliente.json(self._url(fqs, desde, desde + POR_PAGINA - 1, orden))
         if not isinstance(datos, list):
             return None, resp
         return datos, resp
 
-    def _particiones(self, fq_cat, lo=0, hi=PRECIO_MAX, profundidad=0):
-        """Devuelve (filtros, primera_pagina, total) con total <= 2500."""
+    def _rango(self, fq_cat, lo, hi):
         fqs = [fq_cat] if (lo, hi) == (0, PRECIO_MAX) else [fq_cat, f"P:[{lo} TO {hi}]"]
         datos, resp = self._pagina(fqs, 0)
         if datos is None:
             self.completo = False
+            return fqs, None, None
+        return fqs, datos, _total(resp, len(datos))
+
+    def _particiones(self, fq_cat, lo=0, hi=PRECIO_MAX, profundidad=0, previo=None):
+        """Devuelve (filtros, primera_pagina, total). Parte por precio mientras haya más de 2.500."""
+        fqs, datos, total = previo or self._rango(fq_cat, lo, hi)
+        if datos is None:
             return
-        total = _total(resp, len(datos))
         if total is None or total <= TOPE_VTEX or hi - lo < 2 or profundidad > 20:
-            if total is not None and total > TOPE_VTEX:
-                log.warning("%s: %s tiene %s productos en un solo rango de precio; se leen 2.500",
-                            self.id, fq_cat, total)
             yield fqs, datos, total
             return
         # corte geométrico: los precios se reparten en escala logarítmica
         base_lo = max(lo, 1000)
         medio = int((base_lo * hi) ** 0.5) if hi / base_lo > 4 else (lo + hi) // 2
         medio = min(max(medio, lo), hi - 1)
-        yield from self._particiones(fq_cat, lo, medio, profundidad + 1)
-        yield from self._particiones(fq_cat, medio + 1, hi, profundidad + 1)
+        izq = self._rango(fq_cat, lo, medio)
+        der = self._rango(fq_cat, medio + 1, hi)
+        ti, td = izq[2] or 0, der[2] or 0
+        if ti + td > total * 1.5:
+            # la tienda ignora el filtro de precio en esta categoría: no sirve seguir partiendo
+            yield fqs, datos, total
+            return
+        yield from self._particiones(fq_cat, lo, medio, profundidad + 1, izq)
+        yield from self._particiones(fq_cat, medio + 1, hi, profundidad + 1, der)
 
     def recorrer(self):
         arbol, resp = self.cliente.json(f"{self.base}/api/catalog_system/pub/category/tree/3")
@@ -161,6 +170,12 @@ class Vtex:
                         continue
                     futuros = [pool.submit(self._pagina, fqs, d)
                                for d in range(POR_PAGINA, min(total, TOPE_VTEX), POR_PAGINA)]
+                    if total > TOPE_VTEX:
+                        # VTEX no deja pasar de 2.500: se leen además los 2.500 más caros
+                        log.warning("%s: %s tiene %d productos sin poder partirse; se leen hasta %d",
+                                    self.id, " ".join(fqs), total, min(total, 2 * TOPE_VTEX))
+                        futuros += [pool.submit(self._pagina, fqs, d, "OrderByPriceDESC")
+                                    for d in range(0, min(total - TOPE_VTEX, TOPE_VTEX), POR_PAGINA)]
                     for fut in as_completed(futuros):
                         datos, _ = fut.result()
                         if datos is None:

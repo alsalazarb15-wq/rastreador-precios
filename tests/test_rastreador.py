@@ -98,6 +98,18 @@ def test_vtex_recorre_todo_y_parte_por_precio(tmp_path):
     assert any("P%3A" in u or "P:" in u for u in cli.urls), "debió partir por precio"
 
 
+def test_vtex_categoria_que_ignora_filtro_de_precio(tmp_path):
+    cat = {"C:/1/10/": [], "C:/1/11/": [(f"e{i}", f"Producto {i}", 1000 + i) for i in range(4000)]}
+    cli = ClienteFalso(cat, {})
+    cli.ignora_precio.add("C:/1/11/")
+    a = Almacen(tmp_path / "v.db")
+    v = Vtex({"id": "vt", "url": "https://tienda.test"}, cli, a, time.monotonic() + 60, hilos=4)
+    for p in v.recorrer():
+        a.registrar(p)
+    assert a.contadores["vistos"] == 4000          # 2.500 más baratos + 1.500 más caros
+    assert sum("P:" in u for u in cli.urls) == 2   # no se insiste en partir
+
+
 # ---------------- Sitemap ----------------
 def test_sitemap_por_tandas(tmp_path):
     base = "https://alk.test"
@@ -176,10 +188,13 @@ def test_flujo_completo(tmp_path, monkeypatch):
     assert {b["id"] for b in bajadas} >= {"d3", "e7"}
     resumen = json.loads((sitio / "datos" / "resumen.json").read_text("utf-8"))
     assert resumen["tiendas"][0]["productos"] == 3330
-    idx = json.loads((sitio / "datos" / "indice" / "exito.json").read_text("utf-8"))
+    assert resumen["tiendas"][0]["partes"] == 1
+    idx = json.loads((sitio / "datos" / "indice" / "exito" / "0.json").read_text("utf-8"))
     fila = next(f for f in idx if f[0] == "d3")
-    hist = json.loads((sitio / "datos" / "historial" / "exito" / f"{fila[9]}.json").read_text("utf-8"))
-    assert [p[1] for p in hist["d3"]] == [2111, 1000]
+    assert fila[2:5] == [1000, 1000, 2111]
+    hist = json.loads((sitio / "datos" / "historial" / "exito" / f"{fila[6]}.json").read_text("utf-8"))
+    assert [p[1] for p in hist["d3"]["h"]] == [2111, 1000]
+    assert hist["d3"]["u"] == "https://tienda.test/d3/p"
     assert (sitio / "index.html").exists()
     assert json.loads((sitio / "estado.json").read_text())["ultimo_correo"] > hace(1)
 
