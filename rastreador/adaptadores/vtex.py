@@ -129,10 +129,17 @@ class Vtex:
         yield from self._particiones(fq_cat, medio + 1, hi, profundidad + 1)
 
     def recorrer(self):
-        arbol, _ = self.cliente.json(f"{self.base}/api/catalog_system/pub/category/tree/3")
+        arbol, resp = self.cliente.json(f"{self.base}/api/catalog_system/pub/category/tree/3")
         if not isinstance(arbol, list) or not arbol:
-            raise RuntimeError(f"No se pudo leer el árbol de categorías de {self.base} "
-                               "(¿la tienda bloqueó la conexión o cambió de plataforma?)")
+            _, r2 = self.cliente.json(
+                f"{self.base}/api/catalog_system/pub/products/search?ft=arroz&_from=0&_to=0{self.extra}")
+            def estado(r):
+                if r is None:
+                    return "sin conexión"
+                cuerpo = (r.text or "")[:160].replace("\n", " ")
+                return f"HTTP {r.status_code} ({r.headers.get('server', '?')}) {cuerpo}"
+            raise RuntimeError(f"No se pudo leer el árbol de categorías de {self.base}: {estado(resp)} | "
+                               f"búsqueda de prueba: {estado(r2)}")
         hojas = list(_hojas(arbol))
         log.info("%s: %d categorías", self.id, len(hojas))
         with ThreadPoolExecutor(self.hilos) as pool:
