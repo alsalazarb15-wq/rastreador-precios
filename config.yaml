@@ -1,0 +1,127 @@
+# =====================================================================
+#  Rastreador de precios Colombia — configuración
+#  Edita este archivo directamente en GitHub (ícono del lápiz) y guarda.
+#  Los cambios aplican en la siguiente ejecución.
+# =====================================================================
+
+general:
+  # Tiempo máximo (minutos) que puede tardar cada tienda en una ejecución.
+  minutos_por_tienda: 150
+  # Segundos mínimos entre peticiones a una misma tienda (cortesía con el sitio).
+  intervalo_segundos: 0.35
+  # Peticiones simultáneas por tienda.
+  hilos: 4
+
+alertas:
+  # Una bajada entra al correo si cumple AMBOS umbrales.
+  umbral_porcentaje: 10        # % mínimo de descuento frente al precio anterior
+  umbral_pesos: 3000           # diferencia mínima en pesos
+  max_en_correo: 60            # filas en el cuerpo del correo (el resto va en el CSV adjunto)
+  enviar_si_no_hay_novedades: false
+  # Ignora "bajadas" mayores a este % (suelen ser errores de la tienda o del sitio).
+  ignorar_bajadas_mayores_a: 85
+
+# Productos que quieres vigilar de cerca. Se avisa con CUALQUIER bajada
+# (sin importar los umbrales) o cuando llegue al precio objetivo.
+#   - palabras: todas deben aparecer en el nombre del producto (sin importar mayúsculas/tildes)
+#   - url: enlace exacto de un producto
+#   - tiendas: (opcional) limita a esas tiendas
+#   - precio_objetivo: (opcional) avisa cuando el precio quede igual o por debajo
+vigilados:
+  - nombre: Air fryer
+    palabras: [freidora, aire]
+    precio_objetivo: 250000
+  # - nombre: Televisor Samsung 55"
+  #   url: https://www.alkosto.com/tv-samsung-55-pulgadas-1397-cm-55u8000h-4k-uhd-led-crystal/p/8806097977766
+  #   precio_objetivo: 1500000
+
+# ---------------------------------------------------------------------
+#  Tiendas
+#  tipo: vtex     -> catálogo completo vía API pública de VTEX (rápido)
+#  tipo: sitemap  -> recorre el mapa del sitio y lee cada página de producto
+#                   (lento: avanza por tandas y completa el catálogo en varias ejecuciones)
+#  tipo: mercadolibre -> por búsquedas/categorías (requiere credenciales, ver README)
+#  Para pausar una tienda: activa: false
+# ---------------------------------------------------------------------
+tiendas:
+  - id: exito
+    nombre: Éxito
+    tipo: vtex
+    url: https://www.exito.com
+    activa: true
+
+  - id: carulla
+    nombre: Carulla
+    tipo: vtex
+    url: https://www.carulla.com
+    activa: true
+
+  - id: olimpica
+    nombre: Olímpica
+    tipo: vtex
+    url: https://www.olimpica.com
+    activa: true
+
+  - id: d1
+    nombre: D1
+    tipo: vtex
+    url: https://www.d1.com.co
+    activa: true
+
+  - id: jumbo
+    nombre: Jumbo
+    tipo: vtex
+    url: https://www.tiendasjumbo.co
+    activa: true
+
+  - id: metro
+    nombre: Metro
+    tipo: vtex
+    url: https://www.tiendasmetro.co
+    activa: true
+
+  - id: alkosto
+    nombre: Alkosto
+    tipo: sitemap
+    url: https://www.alkosto.com
+    sitemaps: [https://www.alkosto.com/sitemap-productos.xml]
+    patron_url: "/p/"
+    paginas_por_ejecucion: 4000
+    activa: true
+
+  - id: ktronix
+    nombre: Ktronix
+    tipo: sitemap
+    url: https://www.ktronix.com
+    # sin "sitemaps": se descubren en robots.txt
+    patron_url: "/p/"
+    paginas_por_ejecucion: 3000
+    activa: true
+
+  - id: falabella
+    nombre: Falabella
+    tipo: sitemap
+    url: https://www.falabella.com.co
+    patron_url: "/product/"
+    filtro_sitemap: "product"
+    paginas_por_ejecucion: 5000
+    activa: true
+
+  - id: homecenter
+    nombre: Homecenter
+    tipo: sitemap
+    url: https://www.homecenter.com.co
+    patron_url: "/product/"
+    filtro_sitemap: "product"
+    paginas_por_ejecucion: 4000
+    activa: true
+
+  - id: mercadolibre
+    nombre: Mercado Libre
+    tipo: mercadolibre
+    sitio: MCO
+    # Mercado Libre tiene millones de publicaciones: se rastrea por búsquedas y/o categorías.
+    busquedas: [air fryer, televisor 55, celular samsung, portatil]
+    categorias: []          # ej. [MCO1051]  (celulares)
+    resultados_por_busqueda: 500   # máximo que permite la API: 1000
+    activa: false           # actívala cuando tengas las credenciales (ver README)

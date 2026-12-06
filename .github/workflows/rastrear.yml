@@ -1,0 +1,137 @@
+name: Rastrear precios
+
+on:
+  schedule:
+    # Horas en UTC. 11:17 y 23:17 UTC = 6:17 a.m. y 6:17 p.m. en Colombia.
+    - cron: "17 11,23 * * *"
+  workflow_dispatch:
+    inputs:
+      tiendas:
+        description: "IDs separados por coma (vacío = todas las activas). Ej: d1,olimpica"
+        required: false
+        default: ""
+      sin_correo:
+        description: "No enviar correo en esta ejecución"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: rastreo
+  cancel-in-progress: false
+
+jobs:
+  preparar:
+    runs-on: ubuntu-latest
+    outputs:
+      tiendas: ${{ steps.m.outputs.tiendas }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -r requirements.txt
+      - id: m
+        env:
+          SOLO: ${{ github.event.inputs.tiendas }}
+        run: echo "tiendas=$(python -m rastreador matriz --solo "$SOLO")" >> "$GITHUB_OUTPUT"
+
+  tienda:
+    needs: preparar
+    if: needs.preparar.outputs.tiendas != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 200
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        tienda: ${{ fromJSON(needs.preparar.outputs.tiendas) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -r requirements.txt
+      - name: Traer la base de datos anterior
+        run: |
+          mkdir -p datos
+          if git fetch --depth=1 origin datos 2>/dev/null; then
+            if git cat-file -e "origin/datos:bd/${{ matrix.tienda }}.db.gz" 2>/dev/null; then
+              git show "origin/datos:bd/${{ matrix.tienda }}.db.gz" > "datos/${{ matrix.tienda }}.db.gz"
+              gunzip -f "datos/${{ matrix.tienda }}.db.gz"
+              echo "Base anterior recuperada"
+            fi
+          fi
+      - name: Rastrear ${{ matrix.tienda }}
+        env:
+          ML_CLIENT_ID: ${{ secrets.ML_CLIENT_ID }}
+          ML_CLIENT_SECRET: ${{ secrets.ML_CLIENT_SECRET }}
+        run: python -m rastreador tienda "${{ matrix.tienda }}" --datos datos
+      - name: Comprimir
+        if: always()
+        run: test -f "datos/${{ matrix.tienda }}.db" && gzip -f "datos/${{ matrix.tienda }}.db" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bd-${{ matrix.tienda }}
+          path: datos/${{ matrix.tienda }}.db.gz
+          retention-days: 3
+          if-no-files-found: ignore
+
+  publicar:
+    needs: [preparar, tienda]
+    if: always() && needs.preparar.result == 'success'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -r requirements.txt
+      - name: Traer los datos publicados
+        run: |
+          mkdir -p sitio
+          if git fetch --depth=1 origin datos 2>/dev/null; then
+            git archive origin/datos | tar -x -C sitio
+          fi
+          mkdir -p sitio/bd
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bd-*
+          path: nuevas
+          merge-multiple: true
+      - name: Reemplazar bases actualizadas
+        run: cp -f nuevas/*.db.gz sitio/bd/ 2>/dev/null || echo "Sin bases nuevas"
+      - name: Generar tablero y enviar correo
+        env:
+          SMTP_SERVIDOR: ${{ secrets.SMTP_SERVIDOR }}
+          SMTP_PUERTO: ${{ secrets.SMTP_PUERTO }}
+          SMTP_USUARIO: ${{ secrets.SMTP_USUARIO }}
+          SMTP_CLAVE: ${{ secrets.SMTP_CLAVE }}
+          CORREO_DESTINO: ${{ secrets.CORREO_DESTINO }}
+        run: |
+          if [ "${{ github.event.inputs.sin_correo }}" = "true" ]; then
+            python -m rastreador publicar --sitio sitio --sin-correo
+          else
+            python -m rastreador publicar --sitio sitio
+          fi
+      - name: Guardar en la rama "datos"
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd sitio
+          git init -q -b datos
+          git config user.name "rastreador-precios"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -qm "Datos $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push -qf "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" datos
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: sitio }
+      - id: deploy
+        uses: actions/deploy-pages@v4

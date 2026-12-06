@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rastreador de precios</title>
+<style>
+  :root{
+    --bg:#f6f7f9; --card:#fff; --tx:#1d2330; --mut:#6b7280; --line:#e5e7eb;
+    --acc:#0b5cad; --ok:#137333; --okbg:#e6f4ea; --warn:#a15c00; --warnbg:#fdf2d9; --bad:#b3261e; --badbg:#fde7e7;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#0f1115; --card:#181b22; --tx:#e7e9ee; --mut:#9aa1ad; --line:#2a2f3a;
+      --acc:#6aa9ff; --ok:#5bd18a; --okbg:#173022; --warn:#f0b45a; --warnbg:#3a2c12; --bad:#ff8a80; --badbg:#3a1a1a; }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--tx)}
+  header{padding:18px 16px 8px;max-width:920px;margin:auto}
+  h1{font-size:22px;margin:0 0 2px}
+  .mut{color:var(--mut)} .peq{font-size:12.5px}
+  main{max-width:920px;margin:auto;padding:0 12px 40px}
+  .chips{display:flex;gap:8px;overflow-x:auto;padding:10px 4px 6px;scrollbar-width:none}
+  .chip{flex:0 0 auto;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px 12px;min-width:120px}
+  .chip b{display:block;font-size:14px}
+  .est{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:middle}
+  .tabs{display:flex;gap:6px;margin:10px 4px}
+  .tab{border:1px solid var(--line);background:var(--card);color:var(--tx);padding:8px 14px;border-radius:999px;font:inherit;cursor:pointer}
+  .tab[aria-selected=true]{background:var(--acc);border-color:var(--acc);color:#fff}
+  .filtros{display:flex;flex-wrap:wrap;gap:8px;margin:8px 4px 12px}
+  .filtros input,.filtros select{font:inherit;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--tx)}
+  .filtros input[type=search]{flex:1 1 220px}
+  .filtros label{display:flex;align-items:center;gap:6px;font-size:14px}
+  .lista{display:flex;flex-direction:column;gap:8px}
+  .item{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:grid;grid-template-columns:1fr auto;gap:4px 12px;cursor:pointer}
+  .item .nom{font-weight:600;overflow-wrap:anywhere}
+  .item .pre{text-align:right;white-space:nowrap}
+  .item s{color:var(--mut);font-size:13px}
+  .pct{color:var(--ok);font-weight:700}
+  .badge{display:inline-block;font-size:11px;padding:1px 7px;border-radius:8px;margin-left:4px;vertical-align:1px}
+  .b-min{background:var(--okbg);color:var(--ok)}
+  .b-ago{background:var(--badbg);color:var(--bad)}
+  .detalle{grid-column:1/-1;border-top:1px dashed var(--line);margin-top:6px;padding-top:8px;cursor:default}
+  .detalle a{color:var(--acc)}
+  svg text{fill:var(--mut);font-size:11px}
+  table.h{width:100%;border-collapse:collapse;font-size:13px;margin-top:6px}
+  table.h td{padding:3px 4px;border-bottom:1px solid var(--line)} table.h td:last-child{text-align:right}
+  .vacio{padding:30px;text-align:center;color:var(--mut)}
+  .mas{margin:12px auto;display:block}
+  .aviso{background:var(--warnbg);color:var(--warn);padding:10px 12px;border-radius:10px;margin:8px 4px;font-size:14px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Rastreador de precios</h1>
+  <div class="mut peq" id="actualizado">Cargando…</div>
+</header>
+<main>
+  <div class="chips" id="chips"></div>
+  <div class="tabs" role="tablist">
+    <button class="tab" role="tab" aria-selected="true" data-tab="bajadas">Bajadas</button>
+    <button class="tab" role="tab" aria-selected="false" data-tab="buscar">Buscar producto</button>
+  </div>
+
+  <section id="v-bajadas">
+    <div class="filtros">
+      <input type="search" id="b-texto" placeholder="Filtrar por nombre…">
+      <select id="b-tienda"><option value="">Todas las tiendas</option></select>
+      <select id="b-orden">
+        <option value="pct">Mayor descuento %</option>
+        <option value="pesos">Mayor ahorro $</option>
+        <option value="fecha">Más recientes</option>
+      </select>
+      <label>Mín. <input type="number" id="b-min" value="10" min="0" max="95" style="width:70px"> %</label>
+      <label><input type="checkbox" id="b-hist"> Solo mínimos históricos</label>
+    </div>
+    <div class="mut peq" id="b-cuenta" style="margin:0 6px 8px"></div>
+    <div class="lista" id="b-lista"></div>
+    <button class="tab mas" id="b-mas" hidden>Ver más</button>
+  </section>
+
+  <section id="v-buscar" hidden>
+    <div class="filtros">
+      <input type="search" id="s-texto" placeholder="Ej: arroz diana 5 kg, freidora aire…">
+      <select id="s-tienda"></select>
+    </div>
+    <div class="mut peq" id="s-cuenta" style="margin:0 6px 8px"></div>
+    <div class="lista" id="s-lista"></div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const fmt = (v) => v == null ? "—" : "$" + Math.round(v).toLocaleString("es-CO");
+  const norm = (s) => (s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+  const segura = (u) => typeof u === "string" && u.startsWith("https://") ? u : null;
+  const fechaCol = (iso) => {
+    if (!iso) return "";
+    const d = new Date(iso.length <= 16 ? iso + ":00Z" : iso);
+    return isNaN(d) ? iso : d.toLocaleString("es-CO", {timeZone: "America/Bogota", day: "2-digit", month: "short", hour: "numeric", minute: "2-digit"});
+  };
+  const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+
+  let resumen = {tiendas: []}, bajadas = [], nombres = {};
+  const indices = {}, historiales = {};
+  const POR_PAGINA = 60;
+  let visibles = POR_PAGINA;
+
+  async function json(ruta) {
+    const r = await fetch(ruta, {cache: "no-cache"});
+    if (!r.ok) throw new Error(ruta + " " + r.status);
+    return r.json();
+  }
+
+  // ---------- historial ----------
+  async function historial(tienda, id, shard) {
+    const k = tienda + "/" + shard;
+    if (!historiales[k]) historiales[k] = json(`datos/historial/${tienda}/${shard}.json`).catch(() => ({}));
+    return (await historiales[k])[id] || [];
+  }
+
+  function grafico(puntos) {
+    const W = 600, H = 170, P = {l: 8, r: 8, t: 12, b: 22};
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("width", "100%");
+    svg.setAttribute("role", "img"); svg.setAttribute("aria-label", "Historial de precio");
+    if (!puntos.length) return svg;
+    const t = puntos.map(p => new Date(p[0] + ":00Z").getTime());
+    const ahora = Date.now();
+    const t0 = t[0], t1 = Math.max(ahora, t0 + 864e5);
+    const vs = puntos.map(p => p[1]);
+    let lo = Math.min(...vs), hi = Math.max(...vs);
+    if (hi === lo) { lo *= 0.9; hi *= 1.1; }
+    const x = (v) => P.l + (v - t0) / (t1 - t0) * (W - P.l - P.r);
+    const y = (v) => P.t + (hi - v) / (hi - lo) * (H - P.t - P.b);
+    let d = "";
+    puntos.forEach((p, i) => {
+      const X = x(t[i]), Y = y(p[1]);
+      d += i === 0 ? `M${X},${Y}` : `H${X}V${Y}`;
+    });
+    d += `H${x(ahora)}`;
+    const path = document.createElementNS(ns, "path");
+    path.setAttribute("d", d); path.setAttribute("fill", "none");
+    path.setAttribute("stroke", "var(--acc)"); path.setAttribute("stroke-width", "2.5");
+    svg.appendChild(path);
+    puntos.forEach((p, i) => {
+      const c = document.createElementNS(ns, "circle");
+      c.setAttribute("cx", x(t[i])); c.setAttribute("cy", y(p[1])); c.setAttribute("r", 3.5);
+      c.setAttribute("fill", "var(--acc)"); svg.appendChild(c);
+    });
+    const etiqueta = (txt, X, Y, anchor) => {
+      const e = document.createElementNS(ns, "text");
+      e.setAttribute("x", X); e.setAttribute("y", Y); e.setAttribute("text-anchor", anchor); e.textContent = txt;
+      svg.appendChild(e);
+    };
+    etiqueta(fechaCol(puntos[0][0]).split(",")[0], P.l, H - 5, "start");
+    etiqueta("hoy", W - P.r, H - 5, "end");
+    etiqueta("máx " + fmt(Math.max(...vs)), W / 2, 11, "middle");
+    etiqueta("mín " + fmt(Math.min(...vs)), W / 2, H - 5, "middle");
+    return svg;
+  }
+
+  async function abrirDetalle(item, datos) {
+    const ya = item.querySelector(".detalle");
+    if (ya) { ya.remove(); return; }
+    const det = el("div", "detalle");
+    det.addEventListener("click", (e) => e.stopPropagation());
+    det.appendChild(el("div", "mut peq", "Cargando historial…"));
+    item.appendChild(det);
+    const pts = await historial(datos.tienda, datos.id, datos.shard);
+    det.textContent = "";
+    if (pts.length) {
+      det.appendChild(grafico(pts));
+      const tb = el("table", "h");
+      pts.slice().reverse().slice(0, 12).forEach((p, i, arr) => {
+        const tr = el("tr");
+        tr.appendChild(el("td", "mut", fechaCol(p[0])));
+        const prev = pts[pts.length - 2 - i];
+        let txt = fmt(p[1]);
+        if (prev) { const dif = (p[1] - prev[1]) / prev[1] * 100; txt += `  (${dif > 0 ? "+" : ""}${dif.toFixed(0)}%)`; }
+        tr.appendChild(el("td", "", txt));
+        tb.appendChild(tr);
+      });
+      det.appendChild(tb);
+    } else {
+      det.appendChild(el("div", "mut peq", "Sin historial todavía."));
+    }
+    const u = segura(datos.url);
+    if (u) {
+      const a = el("a", "", "Ver en la tienda ↗"); a.href = u; a.target = "_blank"; a.rel = "noopener";
+      const p = el("p"); p.appendChild(a); det.appendChild(p);
+    }
+  }
+
+  // ---------- encabezado ----------
+  function pintarResumen() {
+    $("actualizado").textContent = "Actualizado: " + fechaCol(resumen.generado);
+    const chips = $("chips"); chips.textContent = "";
+    const opciones = [$("b-tienda"), $("s-tienda")];
+    $("s-tienda").textContent = "";
+    const todas = el("option", "", "Todas las tiendas (comparar)"); todas.value = ""; $("s-tienda").appendChild(todas);
+    resumen.tiendas.forEach(t => {
+      nombres[t.id] = t.nombre;
+      const c = el("div", "chip");
+      const est = el("span", "est");
+      const u = t.ultima;
+      est.style.background = !u ? "var(--mut)" : (u.nota && u.nota.startsWith("Error")) ? "var(--bad)" : u.completo ? "var(--ok)" : "var(--warn)";
+      est.title = u ? (u.nota || "Completo") : "Sin datos";
+      const b = el("b"); b.appendChild(est); b.appendChild(document.createTextNode(t.nombre));
+      c.appendChild(b);
+      c.appendChild(el("div", "mut peq", `${t.productos.toLocaleString("es-CO")} productos`));
+      c.appendChild(el("div", "peq", `${t.bajadas_24h.toLocaleString("es-CO")} bajadas 24 h`));
+      if (u && u.nota) c.title = u.nota;
+      chips.appendChild(c);
+      opciones.forEach(s => { const o = el("option", "", t.nombre); o.value = t.id; s.appendChild(o); });
+    });
+  }
+
+  // ---------- bajadas ----------
+  function filtrarBajadas() {
+    const txt = norm($("b-texto").value).split(/\s+/).filter(Boolean);
+    const tienda = $("b-tienda").value, min = +$("b-min").value || 0, hist = $("b-hist").checked;
+    const orden = $("b-orden").value;
+    let r = bajadas.filter(b => {
+      const pct = (b.a - b.p) / b.a * 100;
+      if (pct < min) return false;
+      if (tienda && b.t !== tienda) return false;
+      if (hist && !b.m) return false;
+      if (txt.length) { const n = norm(b.n); if (!txt.every(w => n.includes(w))) return false; }
+      return true;
+    });
+    const k = {pct: b => (b.a - b.p) / b.a, pesos: b => b.a - b.p, fecha: b => b.f};
+    r.sort((x, y) => k[orden](y) > k[orden](x) ? 1 : -1);
+    return r;
+  }
+
+  function pintarBajadas(reiniciar) {
+    if (reiniciar) visibles = POR_PAGINA;
+    const r = filtrarBajadas(), lista = $("b-lista");
+    lista.textContent = "";
+    $("b-cuenta").textContent = `${r.length.toLocaleString("es-CO")} bajadas en los últimos 14 días`;
+    if (!r.length) lista.appendChild(el("div", "vacio", bajadas.length ? "Nada con esos filtros." : "Todavía no hay bajadas registradas. Aparecerán desde la segunda ejecución."));
+    r.slice(0, visibles).forEach(b => {
+      const it = el("div", "item");
+      const izq = el("div");
+      const nom = el("div", "nom", b.n);
+      if (b.m) nom.appendChild(el("span", "badge b-min", "mínimo histórico"));
+      izq.appendChild(nom);
+      izq.appendChild(el("div", "mut peq", `${nombres[b.t] || b.t} · ${fechaCol(b.f)}`));
+      const der = el("div", "pre");
+      der.appendChild(el("s", "", fmt(b.a))); der.appendChild(el("br"));
+      der.appendChild(el("b", "", fmt(b.p) + " "));
+      der.appendChild(el("span", "pct", `-${((b.a - b.p) / b.a * 100).toFixed(0)}%`));
+      it.append(izq, der);
+      it.addEventListener("click", () => abrirDetalle(it, {tienda: b.t, id: b.id, shard: b.s, url: b.u}));
+      lista.appendChild(it);
+    });
+    $("b-mas").hidden = r.length <= visibles;
+  }
+
+  // ---------- buscador ----------
+  async function indice(t) {
+    if (!indices[t]) indices[t] = json(`datos/indice/${t}.json`).then(filas => filas.map(f => ({f, n: norm(f[1])}))).catch(() => []);
+    return indices[t];
+  }
+
+  let turno = 0;
+  async function buscar() {
+    const yo = ++turno;
+    const palabras = norm($("s-texto").value).split(/\s+/).filter(Boolean);
+    const sel = $("s-tienda").value, lista = $("s-lista");
+    const tiendas = sel ? [sel] : resumen.tiendas.map(x => x.id);
+    const donde = sel ? (nombres[sel] || sel) : "todas las tiendas";
+    if (!palabras.length) { lista.textContent = ""; $("s-cuenta").textContent = "Escribe para buscar en " + donde + "."; return; }
+    $("s-cuenta").textContent = "Cargando catálogo de " + donde + "…";
+    const idxs = await Promise.all(tiendas.map(indice));
+    if (yo !== turno) return;
+    const r = [];
+    idxs.forEach((idx, k) => idx.forEach(x => { if (palabras.every(w => x.n.includes(w))) r.push({f: x.f, t: tiendas[k]}); }));
+    r.sort((a, b) => (a.f[2] || 0) - (b.f[2] || 0));
+    $("s-cuenta").textContent = `${r.length.toLocaleString("es-CO")} resultado${r.length === 1 ? "" : "s"}${r.length > 100 ? " (se muestran 100, del más barato al más caro)" : ", del más barato al más caro"}`;
+    lista.textContent = "";
+    if (!r.length) lista.appendChild(el("div", "vacio", "Sin resultados."));
+    r.slice(0, 100).forEach(({f, t}) => {
+      const [id, nombre, precio, plista, url, ultima, pmin, pmax, disp, shard] = f;
+      const it = el("div", "item");
+      const izq = el("div");
+      const nom = el("div", "nom", nombre);
+      if (!disp) nom.appendChild(el("span", "badge b-ago", "agotado"));
+      if (pmin != null && precio <= pmin && pmax > pmin) nom.appendChild(el("span", "badge b-min", "en su mínimo"));
+      izq.appendChild(nom);
+      izq.appendChild(el("div", "mut peq", `${nombres[t] || t} · mín ${fmt(pmin)} · máx ${fmt(pmax)} · visto ${ultima}`));
+      const der = el("div", "pre");
+      if (plista) { der.appendChild(el("s", "", fmt(plista))); der.appendChild(el("br")); }
+      der.appendChild(el("b", "", fmt(precio)));
+      it.append(izq, der);
+      it.addEventListener("click", () => abrirDetalle(it, {tienda: t, id, shard, url}));
+      lista.appendChild(it);
+    });
+  }
+
+  // ---------- eventos ----------
+  document.querySelectorAll(".tab[data-tab]").forEach(b => b.addEventListener("click", () => {
+    document.querySelectorAll(".tab[data-tab]").forEach(x => x.setAttribute("aria-selected", x === b));
+    $("v-bajadas").hidden = b.dataset.tab !== "bajadas";
+    $("v-buscar").hidden = b.dataset.tab !== "buscar";
+  }));
+  ["b-texto", "b-tienda", "b-orden", "b-min", "b-hist"].forEach(id => $(id).addEventListener("input", () => pintarBajadas(true)));
+  $("b-mas").addEventListener("click", () => { visibles += POR_PAGINA; pintarBajadas(false); });
+  let espera;
+  $("s-texto").addEventListener("input", () => { clearTimeout(espera); espera = setTimeout(buscar, 250); });
+  $("s-tienda").addEventListener("change", buscar);
+
+  Promise.all([json("datos/resumen.json"), json("datos/bajadas.json")])
+    .then(([r, b]) => { resumen = r; bajadas = b; pintarResumen(); pintarBajadas(true); buscar(); })
+    .catch(() => {
+      $("actualizado").textContent = "";
+      const a = el("div", "aviso", "Aún no hay datos. Cuando termine la primera ejecución del rastreador (pestaña Actions en GitHub), recarga esta página.");
+      document.querySelector("main").prepend(a);
+    });
+})();
+</script>
+</body>
+</html>

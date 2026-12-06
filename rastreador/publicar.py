@@ -1,0 +1,195 @@
+"""Junta las bases de todas las tiendas, genera los archivos del tablero y envía el correo."""
+
+import gzip
+import json
+import logging
+import os
+import shutil
+import sqlite3
+import tempfile
+import zlib
+from collections import Counter
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from . import alertas
+from .almacen import ahora_iso
+
+log = logging.getLogger(__name__)
+SHARDS = 64
+DIAS_INDICE = 45        # productos no vistos en este tiempo salen del buscador
+DIAS_BAJADAS = 14       # ventana de "bajadas recientes" del tablero
+MAX_BAJADAS = 6000
+
+
+def shard(id_local):
+    return zlib.crc32(id_local.encode("utf-8")) % SHARDS
+
+
+def _iso(dt):
+    return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _abrir_bases(dir_bd, tmp):
+    bases = {}
+    for gz in sorted(Path(dir_bd).glob("*.db.gz")):
+        tienda = gz.name[:-6]
+        destino = Path(tmp) / f"{tienda}.db"
+        with gzip.open(gz, "rb") as f, open(destino, "wb") as g:
+            shutil.copyfileobj(f, g)
+        con = sqlite3.connect(destino)
+        con.row_factory = sqlite3.Row
+        bases[tienda] = con
+    return bases
+
+
+def _bajadas(con, tienda, nombre_tienda, desde):
+    """Bajadas netas por producto desde 'desde' (si bajó y volvió a subir, no cuenta)."""
+    filas = con.execute(
+        "SELECT c.id, c.fecha, c.tipo, c.precio_anterior, c.precio_nuevo, c.minimo_historico, "
+        "p.nombre, p.url, p.imagen, p.precio AS actual, p.precio_lista "
+        "FROM cambios c JOIN productos p ON p.id = c.id "
+        "WHERE c.fecha > ? AND c.tipo IN ('baja','sube') ORDER BY c.fecha", (desde,)).fetchall()
+    por_id = {}
+    for f in filas:
+        d = por_id.get(f["id"])
+        if d is None:
+            por_id[f["id"]] = d = {"antes": f["precio_anterior"], "fila": f, "minimo": 0}
+        d["fila"] = f
+        d["minimo"] = f["minimo_historico"] if f["tipo"] == "baja" else 0
+    salida = []
+    for pid, d in por_id.items():
+        f = d["fila"]
+        antes, ahora = d["antes"], f["precio_nuevo"]
+        if not antes or ahora >= antes:
+            continue
+        salida.append({
+            "tienda": tienda, "tienda_nombre": nombre_tienda, "id": pid, "nombre": f["nombre"] or "",
+            "url": f["url"] or "", "imagen": f["imagen"] or "", "antes": antes, "ahora": ahora,
+            "lista": f["precio_lista"], "pct": (antes - ahora) / antes * 100, "fecha": f["fecha"],
+            "minimo": bool(d["minimo"]),
+        })
+    return salida
+
+
+def exportar(bases, nombres, dir_salida, cfg_alertas):
+    datos = Path(dir_salida) / "datos"
+    if datos.exists():
+        shutil.rmtree(datos)
+    (datos / "indice").mkdir(parents=True)
+    ahora = datetime.now(timezone.utc)
+    corte_indice = _iso(ahora - timedelta(days=DIAS_INDICE))
+    corte_bajadas = _iso(ahora - timedelta(days=DIAS_BAJADAS))
+    corte_24h = _iso(ahora - timedelta(days=1))
+    tope = float(cfg_alertas.get("ignorar_bajadas_mayores_a", 85))
+    resumen = {"generado": ahora_iso(), "tiendas": []}
+    todas_bajadas = []
+
+    for tienda, con in bases.items():
+        nombre = nombres.get(tienda, tienda)
+        ult = con.execute("SELECT * FROM ejecuciones ORDER BY fecha DESC LIMIT 1").fetchone()
+        n_prod = con.execute("SELECT COUNT(*) FROM productos WHERE ultima_vez > ?", (corte_indice,)).fetchone()[0]
+        b24 = con.execute("SELECT COUNT(*) FROM cambios WHERE tipo='baja' AND fecha > ?", (corte_24h,)).fetchone()[0]
+        resumen["tiendas"].append({
+            "id": tienda, "nombre": nombre, "productos": n_prod, "bajadas_24h": b24,
+            "ultima": dict(ult) if ult else None,
+        })
+        # índice para el buscador
+        filas = con.execute(
+            "SELECT id, nombre, precio, precio_lista, url, ultima_vez, precio_min, precio_max, disponible "
+            "FROM productos WHERE ultima_vez > ? ORDER BY nombre", (corte_indice,)).fetchall()
+        indice = []
+        for f in filas:
+            loc = f["id"].split(":", 1)[1]
+            indice.append([loc, (f["nombre"] or "")[:100], f["precio"], f["precio_lista"], f["url"] or "",
+                           (f["ultima_vez"] or "")[:10], f["precio_min"], f["precio_max"],
+                           f["disponible"], shard(loc)])
+        (datos / "indice" / f"{tienda}.json").write_text(
+            json.dumps(indice, ensure_ascii=False, separators=(",", ":")), "utf-8")
+        # historial por fragmentos
+        dir_h = datos / "historial" / tienda
+        dir_h.mkdir(parents=True)
+        fragmentos = [dict() for _ in range(SHARDS)]
+        for c in con.execute("SELECT id, fecha, precio_nuevo FROM cambios "
+                             "WHERE tipo IN ('nuevo','baja','sube') ORDER BY fecha"):
+            loc = c[0].split(":", 1)[1]
+            fragmentos[shard(loc)].setdefault(loc, []).append([c[1][:16], c[2]])
+        for i, frag in enumerate(fragmentos):
+            (dir_h / f"{i}.json").write_text(json.dumps(frag, separators=(",", ":")), "utf-8")
+        todas_bajadas += [b for b in _bajadas(con, tienda, nombre, corte_bajadas) if b["pct"] <= tope]
+
+    todas_bajadas.sort(key=lambda b: -b["pct"])
+    compactas = [{"t": b["tienda"], "id": b["id"].split(":", 1)[1], "n": b["nombre"][:110], "u": b["url"],
+                  "i": b["imagen"], "a": b["antes"], "p": b["ahora"], "f": b["fecha"],
+                  "m": int(b["minimo"]), "s": shard(b["id"].split(":", 1)[1])}
+                 for b in todas_bajadas[:MAX_BAJADAS]]
+    (datos / "bajadas.json").write_text(json.dumps(compactas, ensure_ascii=False, separators=(",", ":")), "utf-8")
+    (datos / "resumen.json").write_text(json.dumps(resumen, ensure_ascii=False, indent=1), "utf-8")
+    log.info("Tablero: %d tiendas, %d bajadas recientes", len(bases), len(compactas))
+
+
+def url_tablero():
+    if os.environ.get("URL_TABLERO"):
+        return os.environ["URL_TABLERO"]
+    repo = os.environ.get("GITHUB_REPOSITORY", "")
+    if "/" in repo:
+        dueno, nombre = repo.split("/", 1)
+        return f"https://{dueno.lower()}.github.io/{nombre}/"
+    return ""
+
+
+def correo(bases, nombres, dir_sitio, cfg, enviar=True):
+    ruta_estado = Path(dir_sitio) / "estado.json"
+    estado = json.loads(ruta_estado.read_text("utf-8")) if ruta_estado.exists() else {}
+    ahora = datetime.now(timezone.utc)
+    desde = estado.get("ultimo_correo") or _iso(ahora - timedelta(days=1))
+    desde = max(desde, _iso(ahora - timedelta(days=3)))     # nunca más de 3 días de atraso
+    cfg_al = cfg.get("alertas") or {}
+    bajadas = []
+    for tienda, con in bases.items():
+        bajadas += _bajadas(con, tienda, nombres.get(tienda, tienda), desde)
+    vig, gen = alertas.clasificar(bajadas, cfg_al, cfg.get("vigilados") or [])
+    por_tienda = Counter(b["tienda_nombre"] for b in bajadas)
+    log.info("Desde %s: %d bajadas, %d destacadas, %d vigiladas", desde, len(bajadas), len(gen), len(vig))
+
+    hay = bool(vig or gen)
+    resultado = {"vigiladas": vig, "generales": gen, "enviado": False}
+    if hay or cfg_al.get("enviar_si_no_hay_novedades"):
+        llegaron = sum(1 for v in vig if v["llego"])
+        if llegaron:
+            asunto = f"🎯 {llegaron} producto(s) llegaron a tu precio objetivo"
+        elif vig:
+            asunto = f"⭐ Bajó el precio de {len(vig)} producto(s) que vigilas"
+        elif gen:
+            asunto = f"📉 {len(gen)} bajadas de precio (hasta -{gen[0]['pct']:.0f}%)"
+        else:
+            asunto = "Rastreador de precios: sin bajadas destacadas"
+        cuerpo = alertas.componer(vig, gen, cfg_al, por_tienda, url_tablero())
+        resultado["asunto"], resultado["html"] = asunto, cuerpo
+        if enviar:
+            try:
+                resultado["enviado"] = alertas.enviar(asunto, cuerpo, alertas.csv_adjunto(gen) if gen else None)
+            except Exception as e:      # el tablero se publica igual; se reintenta en la próxima
+                log.error("No se pudo enviar el correo: %s", e)
+                resultado["error"] = str(e)
+                return resultado
+    estado["ultimo_correo"] = _iso(ahora)
+    ruta_estado.write_text(json.dumps(estado, indent=1), "utf-8")
+    return resultado
+
+
+def publicar(dir_sitio, cfg, plantilla=None, enviar=True):
+    dir_sitio = Path(dir_sitio)
+    nombres = {t["id"]: t.get("nombre", t["id"]) for t in cfg.get("tiendas") or []}
+    with tempfile.TemporaryDirectory() as tmp:
+        bases = _abrir_bases(dir_sitio / "bd", tmp)
+        if not bases:
+            log.warning("No hay bases de datos todavía en %s/bd", dir_sitio)
+        exportar(bases, nombres, dir_sitio, cfg.get("alertas") or {})
+        res = correo(bases, nombres, dir_sitio, cfg, enviar=enviar)
+        for con in bases.values():
+            con.close()
+    if plantilla and Path(plantilla).exists():
+        shutil.copy(plantilla, dir_sitio / "index.html")
+    (dir_sitio / ".nojekyll").touch()
+    return res

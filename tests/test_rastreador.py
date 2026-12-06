@@ -1,0 +1,191 @@
+import gzip
+import json
+import shutil
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+RAIZ = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(RAIZ))
+
+from rastreador import Producto, alertas, publicar as pub                     # noqa: E402
+from rastreador.adaptadores.sitemap import Sitemap                            # noqa: E402
+from rastreador.adaptadores.vtex import Vtex                                  # noqa: E402
+from rastreador.almacen import Almacen                                        # noqa: E402
+from rastreador.extraer import extraer_producto, parse_precio                 # noqa: E402
+from tests.falsos import ClienteFalso, pagina_falabella, pagina_jsonld       # noqa: E402
+
+
+# ---------------- extracción ----------------
+@pytest.mark.parametrize("entrada,esperado", [
+    ("$ 1.299.900", 1299900), ("1299900.00", 1299900), ("1,299,900", 1299900),
+    (1299900, 1299900), ("$4.450", 4450), ("8202.5", 8202.5), ("1.299.900,50", 1299900.5),
+    (["$ 349.900"], 349900), ("", None), (None, None), (0, None),
+])
+def test_parse_precio(entrada, esperado):
+    assert parse_precio(entrada) == esperado
+
+
+def test_jsonld():
+    r = extraer_producto(pagina_jsonld("Freidora Kalley 4L", 249900, "770123"))
+    assert r["precio"] == 249900 and r["sku"] == "770123" and r["marca"] == "Kalley"
+    assert r["disponible"] is True
+
+
+def test_jsonld_grafo_y_agregado():
+    datos = {"@graph": [{"@type": "WebPage"}, {"@type": ["Product"], "name": "TV",
+             "offers": {"@type": "AggregateOffer", "lowPrice": 1599900, "highPrice": 2599900,
+                        "availability": "OutOfStock"}}]}
+    html = f'<script type="application/ld+json">{json.dumps(datos)}</script>'
+    r = extraer_producto(html)
+    assert r["precio"] == 1599900 and r["precio_lista"] == 2599900 and r["disponible"] is False
+
+
+def test_falabella_ignora_precio_cmr():
+    url = "https://www.falabella.com.co/falabella-co/product/111/audifonos/222"
+    r = extraer_producto(pagina_falabella("Audífonos Sony", 349900, 999900, "222"), url)
+    assert r["precio"] == 349900 and r["precio_lista"] == 999900 and r["sku"] == "222"
+
+
+def test_meta():
+    html = '<meta property="product:price:amount" content="52900"><title>Arroz 5kg</title>'
+    r = extraer_producto(html)
+    assert r["precio"] == 52900 and r["nombre"] == "Arroz 5kg"
+
+
+def test_pagina_sin_precio():
+    assert extraer_producto("<html><title>Nada</title></html>") is None
+
+
+# ---------------- almacén ----------------
+def test_almacen_registra_cambios(tmp_path):
+    a = Almacen(tmp_path / "t.db")
+    assert a.registrar(Producto("t:1", "A", 1000)) == "nuevo"
+    assert a.registrar(Producto("t:1", "A", 1000)) is None          # duplicado en la misma ejecución
+    a.cerrar(1, True)
+    a = Almacen(tmp_path / "t.db"); a.fecha = "2099-01-01T00:00:00Z"
+    assert a.registrar(Producto("t:1", "A", 800)) == "baja"
+    a.cerrar(1, True)
+    a = Almacen(tmp_path / "t.db"); a.fecha = "2099-01-02T00:00:00Z"
+    assert a.registrar(Producto("t:1", "A", 800)) is None            # sin cambio
+    a.con.commit()
+    fila = a.con.execute("SELECT precio_min, precio_max, ultimo_cambio FROM productos").fetchone()
+    assert tuple(fila) == (800, 1000, "2099-01-01T00:00:00Z")
+    cambios = a.con.execute("SELECT tipo, minimo_historico FROM cambios ORDER BY fecha").fetchall()
+    assert [tuple(c) for c in cambios] == [("nuevo", 0), ("baja", 1)]
+
+
+# ---------------- VTEX ----------------
+def catalogo():
+    return {
+        "C:/1/10/": [(f"d{i}", f"Arroz marca {i} 500 g", 2000 + i * 37) for i in range(130)],
+        # más de 2.500: obliga a partir por rangos de precio
+        "C:/1/11/": [(f"e{i}", f"Freidora de aire modelo {i}", 50_000 + i * 997) for i in range(3200)],
+    }
+
+
+def test_vtex_recorre_todo_y_parte_por_precio(tmp_path):
+    cat = catalogo()
+    cli = ClienteFalso(cat, {})
+    a = Almacen(tmp_path / "v.db")
+    v = Vtex({"id": "vt", "url": "https://tienda.test"}, cli, a, time.monotonic() + 60, hilos=4)
+    for p in v.recorrer():
+        a.registrar(p)
+    assert a.contadores["vistos"] == 130 + 3200
+    assert v.completo
+    assert any("P%3A" in u or "P:" in u for u in cli.urls), "debió partir por precio"
+
+
+# ---------------- Sitemap ----------------
+def test_sitemap_por_tandas(tmp_path):
+    base = "https://alk.test"
+    urls = [f"{base}/producto-{i}/p/{i}" for i in range(25)]
+    paginas = {
+        f"{base}/robots.txt": f"User-agent: *\nSitemap: {base}/sitemap.xml\n",
+        f"{base}/sitemap.xml": f'<sitemapindex><sitemap><loc>{base}/sm-productos.xml</loc></sitemap>'
+                               f'<sitemap><loc>{base}/sm-contenidos.xml</loc></sitemap></sitemapindex>',
+        f"{base}/sm-productos.xml": "<urlset>" + "".join(f"<url><loc>{u}</loc></url>" for u in urls)
+                                    + f"<url><loc>{base}/categoria/c/x</loc></url></urlset>",
+        f"{base}/sm-contenidos.xml": "<urlset></urlset>",
+    }
+    for i, u in enumerate(urls):
+        paginas[u] = pagina_jsonld(f"TV {i}", 1_000_000 + i, str(i))
+    cli = ClienteFalso({}, paginas)
+    cfg = {"id": "alk", "url": base, "patron_url": "/p/", "filtro_sitemap": "productos",
+           "paginas_por_ejecucion": 10}
+    vig = f"{base}/producto-24/p/24"
+    a = Almacen(tmp_path / "s.db")
+    s = Sitemap(cfg, cli, a, time.monotonic() + 60, hilos=3, urls_vigiladas=[vig])
+    vistos = {p.id for p in s.recorrer()}
+    assert len(vistos) == 11 and "alk:24" in vistos               # 10 de la tanda + el vigilado
+    assert not any("sm-contenidos" in u for u in cli.urls)        # filtro_sitemap respetado
+    assert a.total_urls() == 25                                    # la categoría no entra
+    a.con.commit()
+    s2 = Sitemap(cfg, cli, a, time.monotonic() + 60, hilos=3)
+    vistos2 = {p.id for p in s2.recorrer()}
+    assert vistos.isdisjoint(vistos2 - {"alk:24"})                 # la segunda tanda sigue donde iba
+
+
+# ---------------- flujo completo: dos ejecuciones + publicación + correo ----------------
+def test_flujo_completo(tmp_path, monkeypatch):
+    monkeypatch.delenv("SMTP_USUARIO", raising=False)
+    cat = catalogo()
+    datos = tmp_path / "datos"; datos.mkdir()
+    sitio = tmp_path / "sitio"; (sitio / "bd").mkdir(parents=True)
+
+    def correr(fecha):
+        cli = ClienteFalso(cat, {})
+        a = Almacen(datos / "exito.db"); a.fecha = fecha
+        v = Vtex({"id": "exito", "url": "https://tienda.test"}, cli, a, time.monotonic() + 60)
+        for p in v.recorrer():
+            a.registrar(p)
+        a.cerrar(5, v.completo)
+        with open(datos / "exito.db", "rb") as f, gzip.open(sitio / "bd" / "exito.db.gz", "wb") as g:
+            shutil.copyfileobj(f, g)
+
+    hace = lambda h: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - h * 3600))
+    correr(hace(30))
+    # cambios de precio para la segunda ejecución
+    cat["C:/1/10/"][3] = ("d3", "Arroz marca 3 500 g", 1000)          # -53 %
+    cat["C:/1/10/"][4] = ("d4", "Arroz marca 4 500 g", 2148 - 100)    # -4.6 % (bajo el umbral)
+    cat["C:/1/10/"][5] = ("d5", "Arroz marca 5 500 g", 9000)          # sube
+    cat["C:/1/11/"][7] = ("e7", "Freidora de aire modelo 7", 40_000)  # vigilada, bajo objetivo
+    cat["C:/1/11/"][9] = ("e9", "Freidora de aire modelo 9", 1_000)   # -98 %: se ignora (error probable)
+    correr(hace(2))
+
+    cfg = {"tiendas": [{"id": "exito", "nombre": "Éxito"}],
+           "alertas": {"umbral_porcentaje": 10, "umbral_pesos": 500, "ignorar_bajadas_mayores_a": 85},
+           "vigilados": [{"nombre": "Freidora", "palabras": ["FREIDORA", "aire"], "precio_objetivo": 45000}]}
+    (sitio / "estado.json").write_text(json.dumps({"ultimo_correo": hace(5)}))
+    res = pub.publicar(sitio, cfg, plantilla=RAIZ / "docs" / "index.html", enviar=False)
+
+    gen_ids = [b["id"] for b in res["generales"]]
+    assert "exito:d3" in gen_ids and "exito:e7" in gen_ids
+    assert "exito:d4" not in gen_ids and "exito:d5" not in gen_ids and "exito:e9" not in gen_ids
+    vig = {v["id"]: v for v in res["vigiladas"]}
+    assert set(vig) == {"exito:e7", "exito:e9"}
+    assert vig["exito:e7"]["llego"] and not vig["exito:e7"]["sospechosa"]
+    assert vig["exito:e9"]["sospechosa"]          # -98 %: se avisa pero marcada como posible error
+    assert "llegaron a tu precio objetivo" in res["asunto"]
+    assert "Freidora de aire modelo 7" in res["html"]
+    (tmp_path / "correo.html").write_text(res["html"], "utf-8")
+
+    bajadas = json.loads((sitio / "datos" / "bajadas.json").read_text("utf-8"))
+    assert {b["id"] for b in bajadas} >= {"d3", "e7"}
+    resumen = json.loads((sitio / "datos" / "resumen.json").read_text("utf-8"))
+    assert resumen["tiendas"][0]["productos"] == 3330
+    idx = json.loads((sitio / "datos" / "indice" / "exito.json").read_text("utf-8"))
+    fila = next(f for f in idx if f[0] == "d3")
+    hist = json.loads((sitio / "datos" / "historial" / "exito" / f"{fila[9]}.json").read_text("utf-8"))
+    assert [p[1] for p in hist["d3"]] == [2111, 1000]
+    assert (sitio / "index.html").exists()
+    assert json.loads((sitio / "estado.json").read_text())["ultimo_correo"] > hace(1)
+
+
+def test_coincidencia_sin_tildes():
+    b = {"tienda": "exito", "url": "https://x/p", "nombre": "Freidora de Aire Óster 4L"}
+    assert alertas.coincide({"palabras": ["oster", "freidora"]}, b)
+    assert not alertas.coincide({"palabras": ["oster"], "tiendas": ["d1"]}, b)
+    assert alertas.coincide({"url": "https://x/p?utm=1"}, b)

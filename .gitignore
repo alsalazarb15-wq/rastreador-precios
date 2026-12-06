@@ -1,0 +1,6 @@
+datos/
+sitio/
+nuevas/
+__pycache__/
+*.pyc
+.pytest_cache/

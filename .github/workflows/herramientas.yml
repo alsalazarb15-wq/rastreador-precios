@@ -1,0 +1,37 @@
+name: Herramientas
+
+on:
+  workflow_dispatch:
+    inputs:
+      accion:
+        description: "Qué hacer"
+        type: choice
+        options: [correo-prueba, probar-url]
+        default: correo-prueba
+      url:
+        description: "Para probar-url: enlace de un producto"
+        required: false
+        default: ""
+
+jobs:
+  herramienta:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -r requirements.txt
+      - name: Ejecutar
+        env:
+          SMTP_SERVIDOR: ${{ secrets.SMTP_SERVIDOR }}
+          SMTP_PUERTO: ${{ secrets.SMTP_PUERTO }}
+          SMTP_USUARIO: ${{ secrets.SMTP_USUARIO }}
+          SMTP_CLAVE: ${{ secrets.SMTP_CLAVE }}
+          CORREO_DESTINO: ${{ secrets.CORREO_DESTINO }}
+          URL: ${{ github.event.inputs.url }}
+        run: |
+          if [ "${{ github.event.inputs.accion }}" = "probar-url" ]; then
+            python -m rastreador probar "$URL"
+          else
+            python -m rastreador correo-prueba
+          fi

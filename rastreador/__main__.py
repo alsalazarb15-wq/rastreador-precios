@@ -1,0 +1,126 @@
+"""Uso:
+  python -m rastreador matriz [--solo exito,d1]       -> lista JSON de tiendas activas
+  python -m rastreador tienda <id> [--datos datos]    -> rastrea una tienda
+  python -m rastreador publicar --sitio sitio         -> tablero + correo
+  python -m rastreador probar <url>                   -> muestra qué precio se lee de una página
+  python -m rastreador correo-prueba                  -> envía un correo de prueba
+"""
+
+import argparse
+import json
+import logging
+import sys
+import time
+from pathlib import Path
+
+import yaml
+
+from .adaptadores import ADAPTADORES
+from .almacen import Almacen
+from .red import Cliente
+
+RAIZ = Path(__file__).resolve().parent.parent
+log = logging.getLogger("rastreador")
+
+
+def cargar_config(ruta=None):
+    with open(ruta or RAIZ / "config.yaml", encoding="utf-8") as f:
+        return yaml.safe_load(f) or {}
+
+
+def tienda_cfg(cfg, tid):
+    for t in cfg.get("tiendas") or []:
+        if t["id"] == tid:
+            return t
+    raise SystemExit(f"La tienda '{tid}' no está en config.yaml")
+
+
+def cmd_matriz(cfg, a):
+    activas = [t["id"] for t in cfg.get("tiendas") or [] if t.get("activa", True)]
+    if a.solo and a.solo.strip():
+        pedidas = [x.strip() for x in a.solo.split(",") if x.strip()]
+        activas = [t for t in pedidas if any(x["id"] == t for x in cfg["tiendas"])]
+    print(json.dumps(activas))
+
+
+def cmd_tienda(cfg, a):
+    t = tienda_cfg(cfg, a.id)
+    g = cfg.get("general") or {}
+    hilos = int(t.get("hilos", g.get("hilos", 4)))
+    cliente = Cliente(intervalo=t.get("intervalo_segundos", g.get("intervalo_segundos", 0.35)), hilos=hilos)
+    Path(a.datos).mkdir(parents=True, exist_ok=True)
+    almacen = Almacen(Path(a.datos) / f"{t['id']}.db")
+    minutos = float(t.get("minutos_por_tienda", g.get("minutos_por_tienda", 150)))
+    inicio = time.monotonic()
+    limite = inicio + minutos * 60
+    clase = ADAPTADORES[t["tipo"]]
+    kwargs = {}
+    if t["tipo"] == "sitemap":
+        kwargs["urls_vigiladas"] = [v["url"] for v in cfg.get("vigilados") or [] if v.get("url")]
+    adaptador = clase(t, cliente, almacen, limite, hilos=hilos, **kwargs)
+    nota, ok = "", True
+    try:
+        for p in adaptador.recorrer():
+            almacen.registrar(p)
+    except Exception as e:
+        log.exception("%s: error", t["id"])
+        nota, ok = f"Error: {e}", False
+    c = almacen.contadores
+    completo = ok and getattr(adaptador, "completo", True)
+    if not nota and not completo:
+        nota = "Recorrido parcial (tiempo agotado o páginas que fallaron)"
+    if cliente.fallos:
+        nota = (nota + f" · {cliente.fallos} peticiones fallidas").strip(" ·")
+    almacen.cerrar(time.monotonic() - inicio, completo, nota)
+    log.info("%s: %d vistos, %d nuevos, %d bajas, %d subidas, %d peticiones, %.0f s",
+             t["id"], c["vistos"], c["nuevos"], c["bajas"], c["subidas"], cliente.peticiones,
+             time.monotonic() - inicio)
+    if not ok and c["vistos"] == 0:
+        sys.exit(1)
+
+
+def cmd_publicar(cfg, a):
+    from .publicar import publicar
+    res = publicar(a.sitio, cfg, plantilla=RAIZ / "docs" / "index.html", enviar=not a.sin_correo)
+    if a.vista_previa and res.get("html"):
+        Path(a.vista_previa).write_text(res["html"], "utf-8")
+        log.info("Vista previa del correo en %s", a.vista_previa)
+
+
+def cmd_probar(cfg, a):
+    from .extraer import extraer_producto
+    cliente = Cliente(intervalo=0)
+    html = cliente.texto(a.url)
+    if html is None:
+        print("No se pudo descargar la página (bloqueo o error de red).")
+        sys.exit(1)
+    print(json.dumps(extraer_producto(html, a.url), ensure_ascii=False, indent=2))
+
+
+def cmd_correo_prueba(cfg, a):
+    from . import alertas
+    ok = alertas.enviar("✅ Prueba del rastreador de precios",
+                        "<p>Si lees esto, el correo del rastreador quedó bien configurado.</p>")
+    sys.exit(0 if ok else 1)
+
+
+def main(argv=None):
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s",
+                        datefmt="%H:%M:%S")
+    ap = argparse.ArgumentParser(prog="rastreador")
+    ap.add_argument("--config", default=None)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    m = sub.add_parser("matriz"); m.add_argument("--solo", default="")
+    t = sub.add_parser("tienda"); t.add_argument("id"); t.add_argument("--datos", default="datos")
+    p = sub.add_parser("publicar"); p.add_argument("--sitio", default="sitio")
+    p.add_argument("--sin-correo", action="store_true"); p.add_argument("--vista-previa", default=None)
+    pr = sub.add_parser("probar"); pr.add_argument("url")
+    sub.add_parser("correo-prueba")
+    a = ap.parse_args(argv)
+    cfg = cargar_config(a.config)
+    {"matriz": cmd_matriz, "tienda": cmd_tienda, "publicar": cmd_publicar,
+     "probar": cmd_probar, "correo-prueba": cmd_correo_prueba}[a.cmd](cfg, a)
+
+
+if __name__ == "__main__":
+    main()
