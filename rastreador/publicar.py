@@ -200,6 +200,9 @@ def publicar(dir_sitio, cfg, plantilla=None, enviar=True):
     nombres = {t["id"]: t.get("nombre", t["id"]) for t in cfg.get("tiendas") or []}
     with tempfile.TemporaryDirectory() as tmp:
         bases = _abrir_bases(dir_sitio / "bd", tmp)
+        inactivas = {t["id"] for t in cfg.get("tiendas") or [] if t.get("activa", True) is False}
+        for t in inactivas & set(bases):      # tiendas pausadas: no salen en el tablero ni en el correo
+            bases.pop(t).close()
         if not bases:
             log.warning("No hay bases de datos todavía en %s/bd", dir_sitio)
         exportar(bases, nombres, dir_sitio, cfg.get("alertas") or {})
