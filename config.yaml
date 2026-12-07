@@ -83,6 +83,10 @@ comunidades:
       canal: cajitatech        # t.me/cajitatech
     - nombre: Ofertu
       canal: ofertu            # t.me/ofertu
+    - nombre: DescuentosTech
+      canal: DescuentosTech    # t.me/DescuentosTech (Mercado Libre, Falabella, Alkosto…)
+    - nombre: DescuentosHome
+      canal: DescuentosHome    # t.me/DescuentosHome (hogar)
 
 # ---------------------------------------------------------------------
 #  Tiendas
