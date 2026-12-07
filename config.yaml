@@ -53,6 +53,9 @@ sitio:
   precio_minimo: 3000    # ignora productos más baratos que esto
   excluir_categorias: [] # ej. [Licores, Cervezas]
   solo_vendedor_tienda: true   # deja fuera a vendedores externos del marketplace (más confiable)
+  # Las subidas anteriores a esta fecha no cuentan para marcar "inflado" (antes de esa fecha el
+  # rastreador mezclaba precios de vendedores del marketplace).
+  historial_confiable_desde: "2026-12-07T15:00:00Z"
   max_portada: 400
   max_paginas_oferta: 1500
   publicaciones_por_ejecucion: 8   # en tu canal de Telegram (si lo configuras)

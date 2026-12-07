@@ -68,9 +68,11 @@ def analizar_producto(prod, cambios, ahora, cfg):
 
     # ¿subió antes de "bajar"? (descuento inflado)
     inflado = None
+    confiable = cfg.get("historial_confiable_desde")
+    confiable = _t(confiable) if confiable else None
     for i in range(len(pasos) - 2, 0, -1):
         t, p = pasos[i]
-        if t < inicio_ventana:
+        if t < inicio_ventana or (confiable and t < confiable):
             break
         p_antes = pasos[i - 1][1]
         if p > p_antes and precio >= p_antes * 0.97:
