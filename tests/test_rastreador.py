@@ -347,7 +347,10 @@ def test_sitio_publico_genera_paginas(tmp_path, monkeypatch):
                 veredicto="inflado", fecha_bajada=f(1) + ":00Z", minimo=False,
                 inflado={"fecha_subida": f(8) + ":00Z", "precio_antes_de_subir": 100000, "precio_inflado": 140000},
                 historial=[[f(40), 100000], [f(8), 140000], [f(1), 100000]])
-    stats = {"productos": 576571, "tiendas": 8, "generado": ahora.strftime("%Y-%m-%dT%H:%M:%SZ"), "dias_historial": 40}
+    st = {"id": "olimpica", "nombre": "Olímpica", "url": "https://www.olimpica.com", "seguidos": 52222, "bajadas7": 1200,
+          "subidas7": 900, "con_antes": 5000, "antes_maduros": 400, "antes_respaldados": 300, "ultima": "", "completo": True}
+    stats = {"productos": 576571, "tiendas": 8, "generado": ahora.strftime("%Y-%m-%dT%H:%M:%SZ"), "dias_historial": 40,
+             "por_tienda": {"olimpica": st}}
     res = sitio.generar([real, infl], stats, {"afiliados": {"olimpica": "https://afil.test/?u={url}"}}, tmp_path)
     portada = (tmp_path / "index.html").read_text("utf-8")
     assert "Freidora &lt;Oster&gt; 5L" in portada and "<Oster>" not in portada
@@ -358,6 +361,12 @@ def test_sitio_publico_genera_paginas(tmp_path, monkeypatch):
     assert "22 %" in pag and "<svg" in pag
     assert "https://ana.github.io/rastreador/oferta/olimpica-1.html" in (tmp_path / "sitemap.xml").read_text()
     assert (tmp_path / "oferta" / "olimpica-2.html").exists() and res["base"] == "https://ana.github.io/rastreador/"
+    tiendas = (tmp_path / "tiendas.html").read_text("utf-8")
+    assert "Olímpica" in tiendas and "52.222" in tiendas and "75 %" in tiendas and "tienda/olimpica.html" in tiendas
+    pag_t = (tmp_path / "tienda" / "olimpica.html").read_text("utf-8")
+    assert "Rebajas en Olímpica" in pag_t and "../oferta/olimpica-1.html" in pag_t and "Cuentos en Olímpica" in pag_t
+    assert "1.200" in pag_t
+    assert "tienda/olimpica.html" in (tmp_path / "sitemap.xml").read_text()
 
 
 def test_ml_token_cifrado(tmp_path, monkeypatch):

@@ -29,6 +29,10 @@ def pesos(v):
     return "$" + f"{v:,.0f}".replace(",", ".") if v is not None else ""
 
 
+def miles(n):
+    return f"{n:,}".replace(",", ".")
+
+
 def pct(v):
     return f"{v * 100:.0f} %"
 
@@ -186,6 +190,7 @@ def pagina(cfg, titulo, descripcion, cuerpo, raiz, ruta, imagen="", extra_head="
     <a class="marca" href="{raiz}index.html">{LOGO}{e(nombre)}</a>
     <nav aria-label="Principal">
       <a class="solo-escritorio" href="{raiz}index.html">Ofertas</a>
+      <a href="{raiz}tiendas.html">Tiendas</a>
       <a href="{raiz}como-verificamos.html">Cómo verificamos</a>
       {('<a class="ocultable" href="' + e(cfg['telegram']) + '" rel="noopener">Canal</a>') if url_segura(cfg.get('telegram') or '') else ''}
     </nav>
@@ -262,6 +267,137 @@ SCRIPT_PORTADA = """
 """
 
 
+def filtros_html(tiendas, obs_marcado):
+    chips = ""
+    if tiendas:
+        lista = ['<button class="chip" type="button" aria-pressed="true" data-tienda="">Todas</button>']
+        lista += [f'<button class="chip" type="button" aria-pressed="false" data-tienda="{e(t)}">{e(n)}</button>'
+                  for t, n in tiendas]
+        chips = f'<div class="filtros-fila" style="margin-top:8px">{"".join(lista)}</div>'
+    return (f'<section class="filtros" aria-label="Filtrar ofertas"><div class="envoltura" style="padding:0">'
+            '<div class="filtros-fila">'
+            '<input type="search" id="buscar" placeholder="Busca un producto o marca" aria-label="Buscar">'
+            '<select id="orden" aria-label="Ordenar"><option value="pct">Mayor descuento de verdad</option>'
+            '<option value="ahorro">Mayor ahorro en pesos</option><option value="fecha">Más recientes</option></select>'
+            f'<label class="casilla"><input type="checkbox" id="obs" {"checked" if obs_marcado else ""}> '
+            f'Incluir bajadas en observación</label></div>{chips}'
+            '<p class="conteo" id="conteo" aria-live="polite"></p></div></section>')
+
+
+def rejilla_html(ofertas, raiz):
+    return ('<div class="rejilla">' + "".join(tarjeta(o, raiz) for o in ofertas) + "</div>"
+            '<p class="vacio" id="vacio" hidden>No hay ofertas con ese filtro. Prueba con otra búsqueda o '
+            'incluye las bajadas en observación.</p>')
+
+
+def inflados_html(inflados, raiz, titulo="Esto es cuento"):
+    if not inflados:
+        return ""
+    items = "".join(
+        f'<a class="inflado" href="{raiz}oferta/{e(o["slug"])}.html"><strong>{e(o["nombre"])} ({e(o["tienda_nombre"])})</strong>'
+        f'<span>{e(texto_veredicto(o))}</span></a>' for o in inflados[:12])
+    return (f'<section class="seccion"><h2>{e(titulo)}</h2>'
+            '<p>El precio subió en las semanas previas y la "rebaja" solo lo devuelve a donde estaba. '
+            'Cada caso enlaza a su historial.</p>'
+            f'<div class="inflados">{items}</div></section>')
+
+
+def resumen_tiendas(validas, inflados, stats):
+    """Cifras por tienda: las de la base (stats['por_tienda']) + los veredictos de hoy."""
+    filas = []
+    for tid, st in (stats.get("por_tienda") or {}).items():
+        mias = [o for o in validas if o["tienda"] == tid]
+        reales = [o for o in mias if o["veredicto"] == "real"]
+        obs = [o for o in mias if o["veredicto"] == "observacion"]
+        cuentos = [o for o in inflados if o["tienda"] == tid]
+        base = reales or obs
+        filas.append(dict(st, reales=len(reales), observacion=len(obs), cuentos=len(cuentos),
+                          promedio=(sum(o["real"] for o in base) / len(base)) if base else None,
+                          promedio_de="reales" if reales else "observacion",
+                          mejor=max(mias, key=lambda o: o["real"]) if mias else None))
+    filas.sort(key=lambda f: (-f["reales"], -f["observacion"], f["nombre"]))
+    return filas
+
+
+def pagina_tiendas(filas, stats, cfg):
+    dias_min_antes = 14
+    hay_reales = any(f["reales"] for f in filas)
+    if hay_reales:
+        lider = filas[0]
+        lead = (f'Hoy {e(lider["nombre"])} tiene más rebajas de verdad: {lider["reales"]}. '
+                'Compara también el descuento promedio: una tienda grande tiene más rebajas solo por tamaño.')
+    else:
+        lead = (f'Llevamos {dias_texto(stats["dias_historial"])} midiendo. Las rebajas de verdad necesitan '
+                f'{int(cfg.get("dias_minimos", 7))} días de historial, así que por ahora la tabla muestra cuánto se mueven '
+                'los precios en cada tienda y las bajadas en observación.')
+    maximo = max([f["reales"] for f in filas] or [1]) or 1
+    cuerpo_filas = []
+    for f in filas:
+        n = f["reales"]
+        barra = f'<span class="barra" style="width:{max(2, round(n / maximo * 100))}%"></span>' if n else ""
+        if f["antes_maduros"] >= 30:
+            antes = f'{f["antes_respaldados"] / f["antes_maduros"] * 100:.0f} %'
+        else:
+            antes = '<span class="tenue">aún no</span>'
+        prom = f'{pct(f["promedio"])}' if f["promedio"] is not None else '<span class="tenue">sin datos</span>'
+        if f["promedio"] is not None and f["promedio_de"] == "observacion":
+            prom += ' <span class="tenue">(obs.)</span>'
+        cuerpo_filas.append(
+            f'<tr><th scope="row"><a href="tienda/{e(f["id"])}.html">{e(f["nombre"])}</a></th>'
+            f'<td>{f["seguidos"]:,}</td>'.replace(",", ".")
+            + f'<td>{f["bajadas7"]:,}</td><td>{f["subidas7"]:,}</td>'.replace(",", ".")
+            + f'<td class="con-barra"><span>{f["reales"]}</span>{barra}</td>'
+            f'<td>{f["observacion"]}</td><td>{f["cuentos"]}</td><td>{prom}</td><td>{antes}</td></tr>')
+    tabla = ('<div class="tabla-scroll"><table class="tabla-tiendas"><thead><tr>'
+             '<th scope="col">Tienda</th><th scope="col">Productos seguidos</th>'
+             '<th scope="col">Bajaron de precio (7 días)</th><th scope="col">Subieron de precio (7 días)</th>'
+             '<th scope="col">Rebajas de verdad</th><th scope="col">En observación</th><th scope="col">Cuentos</th>'
+             '<th scope="col">Descuento promedio</th><th scope="col">Precio "antes" que sí vimos</th>'
+             f'</tr></thead><tbody>{"".join(cuerpo_filas)}</tbody></table></div>')
+    notas = (f'<ul class="nota">'
+             '<li><b>Bajaron / subieron:</b> cambios de precio que registramos en los últimos 7 días, en todo el catálogo.</li>'
+             '<li><b>Rebajas de verdad, en observación y cuentos:</b> las ofertas de hoy, con los criterios de '
+             '<a href="como-verificamos.html">Cómo verificamos</a>.</li>'
+             '<li><b>Descuento promedio:</b> frente al precio usual del último mes; "(obs.)" indica que sale de bajadas aún en observación.</li>'
+             f'<li><b>Precio "antes" que sí vimos:</b> de los productos que la tienda muestra hoy con un precio tachado y que '
+             f'seguimos hace {dias_min_antes} días o más, el porcentaje que en ese tiempo sí estuvo a ese precio (o a menos de 5 %). '
+             'Se publica cuando hay al menos 30 productos para medir.</li>'
+             '<li>Alkosto, Ktronix, Falabella y Homecenter se revisan por tandas (son catálogos muy grandes): sus '
+             'cambios de precio aparecen a medida que volvemos a pasar por cada producto.</li>'
+             '<li>Mercado Libre y Éxito no aparecen porque hoy no permiten la consulta automática de precios.</li></ul>')
+    cuerpo = (f'<div class="envoltura"><section class="intro"><h1>¿Qué tienda rebaja de verdad?</h1>'
+              f'<p>{lead}</p><p class="cifras">Actualizado el {fecha_larga(stats["generado"], True).rstrip(".")}.</p>'
+              f'</section>{tabla}{notas}</div>')
+    return pagina(cfg, f"Comparación de tiendas | {cfg.get('nombre', 'Descuento Real')}",
+                  "Rebajas de verdad, bajadas, subidas y descuentos inflados en cada tienda de Colombia.",
+                  cuerpo, "", "tiendas.html")
+
+
+def pagina_tienda(f, ofertas, inflados, cfg, stats):
+    nombre = f["nombre"]
+    reales = sum(o["veredicto"] == "real" for o in ofertas)
+    pocas = reales < 12
+    seg = f"{f['seguidos']:,}".replace(",", ".")
+    cifras = (f'<div class="cifras-tienda">'
+              f'<div><b>{reales}</b><span>rebajas de verdad</span></div>'
+              f'<div><b>{sum(o["veredicto"] == "observacion" for o in ofertas)}</b><span>en observación</span></div>'
+              f'<div><b>{len(inflados)}</b><span>cuentos</span></div>'
+              f'<div><b>{f["bajadas7"]:,}</b><span>bajadas en 7 días</span></div></div>').replace(",", ".")
+    ir = (f' <a href="{e(f["url"])}" rel="nofollow noopener" target="_blank">Ir a {e(nombre)}</a>'
+          if url_segura(f.get("url") or "") else "")
+    cuerpo = (f'<div class="envoltura"><p class="migas"><a href="../tiendas.html">Tiendas</a> / {e(nombre)}</p>'
+              f'<section class="intro"><h1>Rebajas en {e(nombre)}</h1>'
+              f'<p>Seguimos {seg} productos de {e(nombre)}. En los últimos 7 días bajaron de precio '
+              f'{miles(f["bajadas7"])} y subieron {miles(f["subidas7"])}.{ir}</p>'
+              + f'{cifras}</section></div>'
+              + filtros_html(None, pocas)
+              + f'<div class="envoltura">{rejilla_html(ofertas, "../")}'
+              + inflados_html(inflados, "../", f"Cuentos en {nombre}") + "</div>" + SCRIPT_PORTADA)
+    return pagina(cfg, f"Rebajas de verdad en {nombre} | {cfg.get('nombre', 'Descuento Real')}",
+                  f"Las rebajas de {nombre} comprobadas con el historial de precios.", cuerpo, "../",
+                  f"tienda/{f['id']}.html", (ofertas[0]["imagen"] if ofertas else ""))
+
+
 def portada(ofertas, inflados, stats, cfg):
     reales = [o for o in ofertas if o["veredicto"] == "real"]
     pocas_reales = len(reales) < 12
@@ -275,7 +411,8 @@ def portada(ofertas, inflados, stats, cfg):
              'Una rebaja sale aquí cuando el precio de hoy es menor que el que el producto tuvo de verdad, '
              'no frente al "antes" que pone la tienda.</p>'
              + f'<p class="cifras">Actualizado el {fecha_larga(stats["generado"], True).rstrip(".")}. '
-             f'Llevamos {dias_texto(stats["dias_historial"])} midiendo precios.</p></section>')
+             f'Llevamos {dias_texto(stats["dias_historial"])} midiendo precios. '
+             '<a href="tiendas.html">Compara las tiendas</a>.</p></section>')
     prueba = ""
     if destacada:
         o = destacada
@@ -297,30 +434,9 @@ def portada(ofertas, inflados, stats, cfg):
         aviso_obs = ('<p class="nota">Una rebaja recibe el sello de rebaja de verdad cuando tenemos al menos '
                      f'{int(cfg.get("dias_minimos", 7))} días de historial del producto. Mientras se completa, '
                      'también mostramos las bajadas que estamos observando.</p>')
-    chips = ['<button class="chip" type="button" aria-pressed="true" data-tienda="">Todas</button>']
-    chips += [f'<button class="chip" type="button" aria-pressed="false" data-tienda="{e(t)}">{e(n)}</button>'
-              for t, n in tiendas]
-    filtros = (f'<section class="filtros" aria-label="Filtrar ofertas"><div class="envoltura" style="padding:0">'
-               '<div class="filtros-fila">'
-               '<input type="search" id="buscar" placeholder="Busca un producto o marca" aria-label="Buscar">'
-               '<select id="orden" aria-label="Ordenar"><option value="pct">Mayor descuento de verdad</option>'
-               '<option value="ahorro">Mayor ahorro en pesos</option><option value="fecha">Más recientes</option></select>'
-               f'<label class="casilla"><input type="checkbox" id="obs" {"checked" if pocas_reales else ""}> '
-               'Incluir bajadas en observación</label></div>'
-               f'<div class="filtros-fila" style="margin-top:8px">{"".join(chips)}</div>'
-               '<p class="conteo" id="conteo" aria-live="polite"></p></div></section>')
-    rejilla = ('<div class="rejilla">' + "".join(tarjeta(o, "") for o in ofertas) + "</div>"
-               '<p class="vacio" id="vacio" hidden>No hay ofertas con ese filtro. Prueba con otra tienda o '
-               'incluye las bajadas en observación.</p>')
-    sec_inflados = ""
-    if inflados:
-        items = "".join(
-            f'<a class="inflado" href="oferta/{e(o["slug"])}.html"><strong>{e(o["nombre"])} ({e(o["tienda_nombre"])})</strong>'
-            f'<span>{e(texto_veredicto(o))}</span></a>' for o in inflados[:12])
-        sec_inflados = (f'<section class="seccion"><h2>Esto es cuento</h2>'
-                        '<p>El precio subió en las semanas previas y la "rebaja" solo lo devuelve a donde estaba. '
-                        'Cada caso enlaza a su historial.</p>'
-                        f'<div class="inflados">{items}</div></section>')
+    filtros = filtros_html(tiendas, pocas_reales)
+    rejilla = rejilla_html(ofertas, "")
+    sec_inflados = inflados_html(inflados, "")
     cuerpo = (f'<div class="envoltura">{intro}{prueba}{aviso_obs}</div>{filtros}'
               f'<div class="envoltura">{rejilla}{sec_inflados}</div>{SCRIPT_PORTADA}')
     return cuerpo
@@ -334,7 +450,7 @@ def pagina_oferta(o, cfg):
     filas = "".join(f"<tr><td>{e(fecha_larga(f, True))}</td><td>{pesos(p)}</td></tr>"
                     for f, p in reversed(o["historial"][-12:]))
     cuerpo = f"""<div class="envoltura">
-<p class="migas"><a href="../index.html">Ofertas</a> / {e(o['tienda_nombre'])}</p>
+<p class="migas"><a href="../index.html">Ofertas</a> / <a href="../tienda/{e(o['tienda'])}.html">{e(o['tienda_nombre'])}</a></p>
 <article class="ficha">
   <div class="ficha-img">{f'<img src="{e(img)}" alt="{e(o["nombre"])}" referrerpolicy="no-referrer">' if img else ''}</div>
   <div>
@@ -459,9 +575,18 @@ def generar(ofertas, stats, cfg, dir_sitio):
     inflados = sorted([o for o in ofertas if o["veredicto"] == "inflado"], key=lambda o: -o["inflado"]["precio_inflado"] / o["precio"])
     max_pag = int(cfg.get("max_paginas_oferta", 1500))
     max_portada = int(cfg.get("max_portada", 400))
-    con_pagina = validas[:max_pag] + inflados[:100]
+    por_tienda_max = int(cfg.get("max_por_tienda", 200))
+    elegidas, vistos = [], set()
+    tiendas_ids = sorted({o["tienda"] for o in ofertas} | set((stats.get("por_tienda") or {}).keys()))
+    candidatas = validas[:max_pag] + [o for t in tiendas_ids for o in
+                                      [x for x in validas if x["tienda"] == t][:por_tienda_max]] + inflados[:100]
+    for o in candidatas:
+        if o["slug"] not in vistos:
+            vistos.add(o["slug"])
+            elegidas.append(o)
+    con_pagina = elegidas
 
-    for sub in ("oferta", "assets"):
+    for sub in ("oferta", "assets", "tienda"):
         if (dir_sitio / sub).exists():
             shutil.rmtree(dir_sitio / sub)
         (dir_sitio / sub).mkdir(parents=True)
@@ -473,10 +598,17 @@ def generar(ofertas, stats, cfg, dir_sitio):
                (validas[0]["imagen"] if validas else "")), "utf-8")
     for o in con_pagina:
         (dir_sitio / "oferta" / f"{o['slug']}.html").write_text(pagina_oferta(o, cfg), "utf-8")
+    filas = resumen_tiendas(validas, inflados, stats)
+    (dir_sitio / "tiendas.html").write_text(pagina_tiendas(filas, stats, cfg), "utf-8")
+    for f in filas:
+        mias = [o for o in validas if o["tienda"] == f["id"]][:por_tienda_max]
+        (dir_sitio / "tienda" / f"{f['id']}.html").write_text(
+            pagina_tienda(f, mias, [o for o in inflados if o["tienda"] == f["id"]], cfg, stats), "utf-8")
     (dir_sitio / "como-verificamos.html").write_text(pagina_metodo(cfg), "utf-8")
     (dir_sitio / "ml.html").write_text(pagina_ml(cfg), "utf-8")
     (dir_sitio / "aviso-legal.html").write_text(pagina_legal(cfg), "utf-8")
-    urls = ["", "como-verificamos.html", "aviso-legal.html"] + [f"oferta/{o['slug']}.html" for o in con_pagina]
+    urls = (["", "tiendas.html", "como-verificamos.html", "aviso-legal.html"]
+            + [f"tienda/{f['id']}.html" for f in filas] + [f"oferta/{o['slug']}.html" for o in con_pagina])
     (dir_sitio / "sitemap.xml").write_text(
         '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
         + "".join(f"<url><loc>{e(cfg['_base_url'] + u)}</loc></url>\n" for u in urls) + "</urlset>\n", "utf-8")

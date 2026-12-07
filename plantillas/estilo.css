@@ -140,6 +140,26 @@ img { max-width: 100%; display: block; }
 .texto h2 { font-size: 22px; margin-top: 32px; }
 .texto li { margin-bottom: 6px; }
 
+/* ---------- comparación de tiendas ---------- */
+.tabla-scroll { overflow-x: auto; margin: 10px 0 18px; border: 1px solid var(--linea); border-radius: 12px; background: var(--blanco); }
+.tabla-tiendas { width: 100%; border-collapse: collapse; font-size: 15px; font-variant-numeric: tabular-nums; min-width: 860px; }
+.tabla-tiendas th, .tabla-tiendas td { padding: 11px 12px; border-bottom: 1px solid var(--linea); text-align: right; vertical-align: middle; }
+.tabla-tiendas thead th { font-size: 13px; color: var(--gris); font-weight: 600; line-height: 1.25; vertical-align: bottom; }
+.tabla-tiendas th[scope=row], .tabla-tiendas thead th:first-child { text-align: left; }
+.tabla-tiendas tbody tr:last-child > * { border-bottom: 0; }
+.tabla-tiendas th[scope=row] a { font-weight: 700; }
+.con-barra { min-width: 140px; }
+.con-barra span:first-child { display: inline-block; min-width: 2.2em; }
+.barra { display: inline-block; height: 10px; background: var(--etiqueta); border-radius: 3px; margin-left: 8px;
+  vertical-align: middle; max-width: 80px; }
+.tenue { color: var(--gris); font-size: 13px; }
+.cifras-tienda { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 18px; max-width: 720px; }
+.cifras-tienda div { background: var(--blanco); border: 1px solid var(--linea); border-radius: 10px; padding: 12px; }
+.cifras-tienda b { display: block; font-size: 28px; font-variation-settings: "wdth" 118; font-variant-numeric: tabular-nums; }
+.cifras-tienda span { font-size: 14px; color: var(--gris); }
+ul.nota { padding-left: 20px; }
+ul.nota li { margin-bottom: 6px; }
+
 /* ---------- pie ---------- */
 .pie { background: var(--tinta); color: #c8d2df; font-size: 14px; padding: 28px 0 36px; margin-top: 30px; }
 .pie a { color: var(--blanco); }
@@ -150,6 +170,7 @@ img { max-width: 100%; display: block; }
   .prueba { grid-template-columns: 1fr; }
   .prueba-der { border-left: 0; border-top: 2px solid var(--tinta); }
   .ficha { grid-template-columns: 1fr; }
+  .cifras-tienda { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ficha-img { max-width: 300px; }
   .cabecera nav { gap: 12px; font-size: 14px; }
   .cabecera nav .ocultable, .cabecera nav .solo-escritorio { display: none; }

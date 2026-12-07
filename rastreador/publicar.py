@@ -247,25 +247,49 @@ def publicar(dir_sitio, cfg, plantilla=None, enviar=True):
     return res
 
 
+def estadisticas_tienda(con, tienda, nombre, tcfg, ahora, dias_maduro=14):
+    """Cifras para la comparación entre tiendas."""
+    i = lambda d: _iso(ahora - timedelta(days=d))
+    uno = lambda sql, *a: con.execute(sql, a).fetchone()[0] or 0
+    seguidos = uno("SELECT COUNT(*) FROM productos WHERE ultima_vez > ?", i(DIAS_INDICE))
+    bajadas7 = uno("SELECT COUNT(*) FROM cambios WHERE tipo = 'baja' AND fecha > ?", i(7))
+    subidas7 = uno("SELECT COUNT(*) FROM cambios WHERE tipo = 'sube' AND fecha > ?", i(7))
+    # Precios "antes" (tachados) que muestra la tienda hoy, en productos que llevamos >= 14 días siguiendo:
+    # ¿alguna vez vimos el producto a ese precio (o casi)?
+    maduros = uno("SELECT COUNT(*) FROM productos WHERE ultima_vez > ? AND precio_lista > precio "
+                  "AND primera_vez < ?", i(2), i(dias_maduro))
+    respaldados = uno("SELECT COUNT(*) FROM productos WHERE ultima_vez > ? AND precio_lista > precio "
+                      "AND primera_vez < ? AND precio_max >= precio_lista * 0.95", i(2), i(dias_maduro))
+    con_antes = uno("SELECT COUNT(*) FROM productos WHERE ultima_vez > ? AND precio_lista > precio", i(2))
+    ult = con.execute("SELECT fecha, completo FROM ejecuciones ORDER BY fecha DESC LIMIT 1").fetchone()
+    return {"id": tienda, "nombre": nombre, "url": tcfg.get("url", ""), "seguidos": seguidos,
+            "bajadas7": bajadas7, "subidas7": subidas7, "con_antes": con_antes,
+            "antes_maduros": maduros, "antes_respaldados": respaldados,
+            "ultima": ult[0] if ult else "", "completo": bool(ult[1]) if ult else False}
+
+
 def sitio_publico(bases, nombres, dir_sitio, cfg, publicar_canal=True):
     from . import canal, sitio, verificar
     cs = dict(cfg.get("sitio") or {})
     if cs.get("activo") is False:
         return None
     cs["url"] = url_base(cfg)
-    ofertas, productos, primera = [], 0, None
-    corte = _iso(datetime.now(timezone.utc) - timedelta(days=DIAS_INDICE))
+    ofertas, productos, primera, por_tienda = [], 0, None, {}
+    ahora_dt = datetime.now(timezone.utc)
+    corte = _iso(ahora_dt - timedelta(days=DIAS_INDICE))
     for tienda, con in bases.items():
         tcfg = next((t for t in cfg.get("tiendas") or [] if t["id"] == tienda), {})
         alias = tcfg.get("vendedores") or [nombres.get(tienda, tienda)]
         ofertas += verificar.analizar_tienda(con, tienda, nombres.get(tienda, tienda), cs, alias=alias)
-        productos += con.execute("SELECT COUNT(*) FROM productos WHERE ultima_vez > ?", (corte,)).fetchone()[0]
+        por_tienda[tienda] = estadisticas_tienda(con, tienda, nombres.get(tienda, tienda), tcfg, ahora_dt)
+        productos += por_tienda[tienda]["seguidos"]
         p = con.execute("SELECT MIN(primera_vez) FROM productos").fetchone()[0]
         if p and (primera is None or p < primera):
             primera = p
     ahora = datetime.now(timezone.utc)
     dias = (ahora - datetime.strptime(primera, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)).total_seconds() / 86400 if primera else 0
-    stats = {"productos": productos, "tiendas": len(bases), "generado": ahora_iso(), "dias_historial": dias}
+    stats = {"productos": productos, "tiendas": len(bases), "generado": ahora_iso(), "dias_historial": dias,
+             "por_tienda": por_tienda}
     res = sitio.generar(ofertas, stats, cs, dir_sitio)
     if publicar_canal:
         ruta_estado = Path(dir_sitio) / "estado.json"
