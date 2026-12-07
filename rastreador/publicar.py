@@ -49,6 +49,11 @@ def _abrir_bases(dir_bd, tmp):
             shutil.copyfileobj(f, g)
         con = sqlite3.connect(destino)
         con.row_factory = sqlite3.Row
+        tablas = {f[0] for f in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if not {"productos", "cambios", "ejecuciones"} <= tablas:
+            log.warning("%s no es una base de tienda válida: se omite", gz.name)
+            con.close()
+            continue
         bases[tienda] = con
     return bases
 
