@@ -84,12 +84,13 @@ def _fila(b, extra=""):
     )
 
 
-def componer(vig, gen, cfg_alertas, por_tienda, url_tablero):
+def componer(vig, gen, cfg_alertas, por_tienda, url_tablero, extra_html=""):
     maximo = int(cfg_alertas.get("max_en_correo", 60))
     partes = ['<div style="font-family:Arial,Helvetica,sans-serif;max-width:680px;margin:auto;color:#222">',
               '<h2 style="margin-bottom:4px">Bajadas de precio</h2>',
-              f'<p style="color:#555;margin-top:0">{len(gen)} bajadas destacadas'
-              f'{" y " + str(len(vig)) + " en tus productos vigilados" if vig else ""}.</p>']
+              f'<p style="color:#555;margin-top:0">{len(gen)} bajadas destacadas en tiendas'
+              f'{" y " + str(len(vig)) + " en tus productos vigilados" if vig else ""}. '
+              'Todas comparan contra precios que el rastreador vio de verdad, no contra el "antes" de la tienda.</p>']
     tabla = '<table style="width:100%;border-collapse:collapse;font-size:14px">'
     if vig:
         partes.append('<h3 style="margin-bottom:6px">⭐ Tus productos vigilados</h3>' + tabla)
@@ -111,6 +112,8 @@ def componer(vig, gen, cfg_alertas, por_tienda, url_tablero):
         partes.append("</table>")
         if len(gen) > maximo:
             partes.append(f'<p style="color:#555">…y {len(gen) - maximo} más en el archivo adjunto.</p>')
+    if extra_html:
+        partes.append(extra_html)
     if por_tienda:
         resumen = " · ".join(f"{html.escape(k)}: {v}" for k, v in sorted(por_tienda.items()))
         partes.append(f'<p style="color:#777;font-size:12px">Bajadas por tienda (todas): {resumen}</p>')
@@ -134,6 +137,7 @@ def csv_adjunto(filas):
 
 
 def enviar(asunto, cuerpo_html, adjunto=None):
+    """adjunto: bytes de un CSV (bajadas.csv) o lista de (bytes, nombre_archivo)."""
     usuario = os.environ.get("SMTP_USUARIO")
     clave = os.environ.get("SMTP_CLAVE")
     if not usuario or not clave:
@@ -149,7 +153,9 @@ def enviar(asunto, cuerpo_html, adjunto=None):
     msg.set_content("Tu cliente de correo no muestra HTML. Abre el tablero para ver las bajadas.")
     msg.add_alternative(cuerpo_html, subtype="html")
     if adjunto:
-        msg.add_attachment(adjunto, maintype="text", subtype="csv", filename="bajadas.csv")
+        lista = adjunto if isinstance(adjunto, list) else [(adjunto, "bajadas.csv")]
+        for datos, nombre in lista:
+            msg.add_attachment(datos, maintype="text", subtype="csv", filename=nombre)
     ctx = ssl.create_default_context()
     if puerto == 465:
         with smtplib.SMTP_SSL(servidor, puerto, context=ctx, timeout=60) as s:

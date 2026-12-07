@@ -171,8 +171,12 @@ def correo(bases, nombres, dir_sitio, cfg, enviar=True):
     por_tienda = Counter(b["tienda_nombre"] for b in bajadas)
     log.info("Desde %s: %d bajadas, %d destacadas, %d vigiladas", desde, len(bajadas), len(gen), len(vig))
 
-    hay = bool(vig or gen)
-    resultado = {"vigiladas": vig, "generales": gen, "enviado": False}
+    from . import comunidades as com
+    cc = cfg.get("comunidades") or {}
+    pubs = (com.recientes(Path(dir_sitio) / "bd" / "_comunidades.db.gz", desde)
+            if cc.get("resumen_en_correo", True) else [])
+    hay = bool(vig or gen or pubs)
+    resultado = {"vigiladas": vig, "generales": gen, "comunidades": pubs, "enviado": False}
     if hay or cfg_al.get("enviar_si_no_hay_novedades"):
         llegaron = sum(1 for v in vig if v["llego"])
         if llegaron:
@@ -181,13 +185,18 @@ def correo(bases, nombres, dir_sitio, cfg, enviar=True):
             asunto = f"⭐ Bajó el precio de {len(vig)} producto(s) que vigilas"
         elif gen:
             asunto = f"📉 {len(gen)} bajadas de precio (hasta -{gen[0]['pct']:.0f}%)"
+        elif pubs:
+            asunto = f"📣 {len(pubs)} ofertas nuevas en comunidades"
         else:
             asunto = "Rastreador de precios: sin bajadas destacadas"
-        cuerpo = alertas.componer(vig, gen, cfg_al, por_tienda, url_tablero())
+        cuerpo = alertas.componer(vig, gen, cfg_al, por_tienda, url_tablero(),
+                                  extra_html=com.seccion_resumen(pubs, int(cc.get("max_en_correo", 40))))
         resultado["asunto"], resultado["html"] = asunto, cuerpo
         if enviar:
             try:
-                resultado["enviado"] = alertas.enviar(asunto, cuerpo, alertas.csv_adjunto(gen) if gen else None)
+                adjuntos = ([(alertas.csv_adjunto(gen), "bajadas.csv")] if gen else []) + \
+                           ([(com.csv_publicaciones(pubs), "comunidades.csv")] if pubs else [])
+                resultado["enviado"] = alertas.enviar(asunto, cuerpo, adjuntos or None)
             except Exception as e:      # el tablero se publica igual; se reintenta en la próxima
                 log.error("No se pudo enviar el correo: %s", e)
                 resultado["error"] = str(e)

@@ -221,6 +221,55 @@ def correo_html(pubs, url_tablero=""):
     return "".join(partes)
 
 
+def recientes(ruta_gz, desde):
+    """Todas las publicaciones guardadas después de 'desde' (para el resumen del correo)."""
+    ruta_gz = Path(ruta_gz)
+    if not ruta_gz.exists():
+        return []
+    tmp = ruta_gz.with_name("_resumen_comunidades.db")
+    with gzip.open(ruta_gz, "rb") as f, open(tmp, "wb") as g:
+        shutil.copyfileobj(f, g)
+    con = sqlite3.connect(tmp)
+    con.row_factory = sqlite3.Row
+    filas = [dict(f) for f in con.execute(
+        "SELECT * FROM publicaciones WHERE visto > ? ORDER BY fecha DESC", (desde,))]
+    con.close()
+    tmp.unlink()
+    return filas
+
+
+def csv_publicaciones(pubs):
+    import csv, io
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["comunidad", "fecha_colombia", "oferta", "precio", "moneda", "cupon", "enlace"])
+    for p in pubs:
+        w.writerow([p["comunidad"], alertas.hora_col(p["fecha"]), p["titulo"], p["precio"] or "",
+                    p["moneda"] or "", p["cupon"] or "", p["enlace"]])
+    return ("\ufeff" + buf.getvalue()).encode("utf-8")
+
+
+def seccion_resumen(pubs, maximo=40):
+    if not pubs:
+        return ""
+    partes = [f'<h3 style="margin-bottom:6px">📣 Comunidades: {len(pubs)} ofertas nuevas</h3>',
+              '<table style="width:100%;border-collapse:collapse;font-size:13px">']
+    con_cupon = [p for p in pubs if p.get("cupon")]
+    resto = [p for p in pubs if not p.get("cupon")]
+    for p in (con_cupon + resto)[:maximo]:
+        enlace = p["enlace"] if str(p["enlace"]).startswith("https://") else f"https://t.me/{p['id']}"
+        cupon = f' · cupón <b>{htmlmod.escape(p["cupon"])}</b>' if p.get("cupon") else ""
+        partes.append(
+            f'<tr><td style="padding:6px;border-bottom:1px solid #eee"><a href="{htmlmod.escape(enlace)}" '
+            f'style="color:#0b5cad;text-decoration:none">{htmlmod.escape(p["titulo"][:110])}</a>'
+            f'<div style="color:#777;font-size:11px">{htmlmod.escape(p["comunidad"])} · {alertas.hora_col(p["fecha"])}{cupon}</div></td>'
+            f'<td style="padding:6px;border-bottom:1px solid #eee;text-align:right;white-space:nowrap">{formato_precio(p)}</td></tr>')
+    partes.append("</table>")
+    if len(pubs) > maximo:
+        partes.append(f'<p style="color:#555;font-size:12px">…y {len(pubs) - maximo} más en el adjunto comunidades.csv.</p>')
+    return "".join(partes)
+
+
 def exportar(ruta_gz, destino, dias=7, maximo=2000):
     """Publicaciones recientes para la pestaña 'Comunidades' del tablero."""
     ruta_gz = Path(ruta_gz)

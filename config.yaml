@@ -42,6 +42,10 @@ vigilados:
 #  Cada línea de "palabras" es una búsqueda: todas sus palabras deben aparecer.
 # ---------------------------------------------------------------------
 comunidades:
+  # Todas las publicaciones nuevas llegan en el correo resumen (6 a.m. y 6 p.m.), con un CSV.
+  # Las que coinciden con tus palabras o vigilados llegan además al instante.
+  resumen_en_correo: true
+  max_en_correo: 40
   palabras:
     - air fryer
     - freidora aire

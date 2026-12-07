@@ -267,3 +267,22 @@ def test_titulo_y_cupon_minuscula():
     a, b = parsear(html, "c")
     assert a["titulo"].startswith("Tenis adidas Duramo") and a["cupon"] == "natilla" and a["precio"] == 147970
     assert b["cupon"] == "SPOWER"
+
+
+def test_resumen_incluye_comunidades(tmp_path, monkeypatch):
+    from rastreador.comunidades import Comunidades
+    monkeypatch.delenv("SMTP_USUARIO", raising=False)
+    sitio = tmp_path / "sitio"; (sitio / "bd").mkdir(parents=True)
+    ruta = sitio / "bd" / "_comunidades.db.gz"
+    com = Comunidades(ruta, ClienteFalso({}, {"https://t.me/s/c": _post("c", 1, "Viejo<br/>$ 1.000")}))
+    com.leer_canal("Comunidad", "c"); com.cerrar()
+    com = Comunidades(ruta, ClienteFalso({}, {"https://t.me/s/c": _post("c", 2, "Monitor LG 27<br/>$ 599.900<br/>Aplicar LGNAV")
+                                              + _post("c", 1, "Viejo<br/>$ 1.000")}))
+    com.leer_canal("Comunidad", "c"); com.cerrar()
+    hace = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 3600))
+    (sitio / "estado.json").write_text(json.dumps({"ultimo_correo": hace}))
+    res = pub.publicar(sitio, {"tiendas": []}, enviar=False)
+    assert len(res["comunidades"]) == 2          # todo lo guardado después del último correo
+    assert "Monitor LG 27" in res["html"] and "LGNAV" in res["html"]
+    assert "ofertas nuevas en comunidades" in res["asunto"]
+    assert json.loads((sitio / "datos" / "comunidades.json").read_text("utf-8"))

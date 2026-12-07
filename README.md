@@ -76,6 +76,7 @@ Todo se ajusta editando `config.yaml` en GitHub (abre el archivo y haz clic en e
 Cada 30 minutos el rastreador lee los canales públicos de Telegram de estas comunidades (t.me/cajitatech y t.me/ofertu). Ahí publican descuentos de Amazon, cupones bancarios y ofertas locales.
 
 - **Correo inmediato** cuando una publicación nueva coincide con tus `vigilados` o con las `palabras` de la sección `comunidades` de `config.yaml`.
+- **Todas las publicaciones nuevas** llegan en el correo resumen de las 6 a.m. y 6 p.m., con el listado completo en un CSV adjunto.
 - **Pestaña "Comunidades"** en el tablero, con lo publicado en los últimos 7 días. Esta pestaña se actualiza en cada revisión de precios.
 - Para agregar otra comunidad que tenga canal público de Telegram, añádela en `comunidades → canales` con el nombre del canal (lo que va después de `t.me/`).
 
