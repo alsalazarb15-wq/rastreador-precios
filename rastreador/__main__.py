@@ -113,7 +113,7 @@ def cmd_comunidades(cfg, a):
             primero = coinciden[0]["titulo"][:60]
             asunto = (f"📣 {primero}" if len(coinciden) == 1
                       else f"📣 {len(coinciden)} ofertas de comunidades para ti")
-            alertas.enviar(asunto, correo_html(coinciden, url_tablero()))
+            alertas.enviar(asunto, correo_html(coinciden, url_tablero(cfg)))
         except Exception as e:
             log.error("No se pudo enviar el correo: %s", e)
             enviado = False

@@ -147,14 +147,21 @@ def exportar(bases, nombres, dir_salida, cfg_alertas):
     log.info("Tablero: %d tiendas, %d bajadas recientes", len(bases), len(compactas))
 
 
-def url_tablero():
+def url_base(cfg=None):
+    base = ((cfg or {}).get("sitio") or {}).get("url") or os.environ.get("URL_SITIO") or ""
+    if not base:
+        repo = os.environ.get("GITHUB_REPOSITORY", "")
+        if "/" in repo:
+            dueno, nombre = repo.split("/", 1)
+            base = f"https://{dueno.lower()}.github.io/{nombre}/"
+    return base if not base or base.endswith("/") else base + "/"
+
+
+def url_tablero(cfg=None):
     if os.environ.get("URL_TABLERO"):
         return os.environ["URL_TABLERO"]
-    repo = os.environ.get("GITHUB_REPOSITORY", "")
-    if "/" in repo:
-        dueno, nombre = repo.split("/", 1)
-        return f"https://{dueno.lower()}.github.io/{nombre}/"
-    return ""
+    base = url_base(cfg)
+    return base + "tablero/" if base else ""
 
 
 def correo(bases, nombres, dir_sitio, cfg, enviar=True):
@@ -189,7 +196,7 @@ def correo(bases, nombres, dir_sitio, cfg, enviar=True):
             asunto = f"📣 {len(pubs)} ofertas nuevas en comunidades"
         else:
             asunto = "Rastreador de precios: sin bajadas destacadas"
-        cuerpo = alertas.componer(vig, gen, cfg_al, por_tienda, url_tablero(),
+        cuerpo = alertas.componer(vig, gen, cfg_al, por_tienda, url_tablero(cfg),
                                   extra_html=com.seccion_resumen(pubs, int(cc.get("max_en_correo", 40))))
         resultado["asunto"], resultado["html"] = asunto, cuerpo
         if enviar:
@@ -220,9 +227,46 @@ def publicar(dir_sitio, cfg, plantilla=None, enviar=True):
         from .comunidades import exportar as exportar_comunidades
         exportar_comunidades(dir_sitio / "bd" / "_comunidades.db.gz", dir_sitio / "datos" / "comunidades.json")
         res = correo(bases, nombres, dir_sitio, cfg, enviar=enviar)
+        try:
+            res["sitio"] = sitio_publico(bases, nombres, dir_sitio, cfg, publicar_canal=enviar)
+        except Exception:      # el tablero personal y el correo no deben caerse por el sitio público
+            log.exception("No se pudo generar el sitio público")
         for con in bases.values():
             con.close()
     if plantilla and Path(plantilla).exists():
-        shutil.copy(plantilla, dir_sitio / "index.html")
+        (dir_sitio / "tablero").mkdir(exist_ok=True)
+        texto = Path(plantilla).read_text("utf-8")
+        texto = texto.replace("`datos/", "`../datos/").replace('"datos/', '"../datos/')
+        (dir_sitio / "tablero" / "index.html").write_text(texto, "utf-8")
     (dir_sitio / ".nojekyll").touch()
     return res
+
+
+def sitio_publico(bases, nombres, dir_sitio, cfg, publicar_canal=True):
+    from . import canal, sitio, verificar
+    cs = dict(cfg.get("sitio") or {})
+    if cs.get("activo") is False:
+        return None
+    cs["url"] = url_base(cfg)
+    ofertas, productos, primera = [], 0, None
+    corte = _iso(datetime.now(timezone.utc) - timedelta(days=DIAS_INDICE))
+    for tienda, con in bases.items():
+        tcfg = next((t for t in cfg.get("tiendas") or [] if t["id"] == tienda), {})
+        alias = tcfg.get("vendedores") or [nombres.get(tienda, tienda)]
+        ofertas += verificar.analizar_tienda(con, tienda, nombres.get(tienda, tienda), cs, alias=alias)
+        productos += con.execute("SELECT COUNT(*) FROM productos WHERE ultima_vez > ?", (corte,)).fetchone()[0]
+        p = con.execute("SELECT MIN(primera_vez) FROM productos").fetchone()[0]
+        if p and (primera is None or p < primera):
+            primera = p
+    ahora = datetime.now(timezone.utc)
+    dias = (ahora - datetime.strptime(primera, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)).total_seconds() / 86400 if primera else 0
+    stats = {"productos": productos, "tiendas": len(bases), "generado": ahora_iso(), "dias_historial": dias}
+    res = sitio.generar(ofertas, stats, cs, dir_sitio)
+    if publicar_canal:
+        ruta_estado = Path(dir_sitio) / "estado.json"
+        estado = json.loads(ruta_estado.read_text("utf-8")) if ruta_estado.exists() else {}
+        canal.publicar(res["validas"], res["base"], estado, cs)
+        ruta_estado.write_text(json.dumps(estado, indent=1), "utf-8")
+    return {"comprobadas": sum(o["veredicto"] == "real" for o in res["validas"]),
+            "observacion": sum(o["veredicto"] == "observacion" for o in res["validas"]),
+            "infladas": len(res["inflados"])}

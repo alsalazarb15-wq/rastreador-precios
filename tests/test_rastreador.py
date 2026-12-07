@@ -286,3 +286,75 @@ def test_resumen_incluye_comunidades(tmp_path, monkeypatch):
     assert "Monitor LG 27" in res["html"] and "LGNAV" in res["html"]
     assert "ofertas nuevas en comunidades" in res["asunto"]
     assert json.loads((sitio / "datos" / "comunidades.json").read_text("utf-8"))
+
+
+# ---------------- verificación de descuentos ----------------
+def _fila(precio, lista=None, vendedor="Olimpica"):
+    return {"precio": precio, "precio_lista": lista, "vendedor": vendedor}
+
+
+def test_descuento_real_inflado_y_observacion():
+    from datetime import datetime, timedelta, timezone
+    from rastreador.verificar import analizar_producto
+    ahora = datetime(2026, 12, 20, tzinfo=timezone.utc)
+    f = lambda d: (ahora - timedelta(days=d)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    # 40 días a 100.000, baja hace 1 día a 80.000 -> real 20 %
+    r = analizar_producto(_fila(80000, 150000), [(f(40), "nuevo", 100000), (f(1), "baja", 80000)], ahora, {})
+    assert r["veredicto"] == "real" and abs(r["real"] - 0.2) < 1e-9 and r["minimo"]
+    assert abs(r["anunciado"] - 80000 / 150000 * 0 - (150000 - 80000) / 150000) < 1e-9
+    # subió de 80.000 a 120.000 hace 10 días y "baja" a 80.000: inflado
+    r = analizar_producto(_fila(80000), [(f(60), "nuevo", 80000), (f(10), "sube", 120000), (f(1), "baja", 80000)], ahora, {})
+    assert r["veredicto"] == "inflado" and r["inflado"]["precio_antes_de_subir"] == 80000
+    # mediana ponderada: 25 días a 100.000 y 5 días a 150.000 -> referencia 100.000
+    r = analizar_producto(_fila(90000), [(f(31), "nuevo", 100000), (f(6), "sube", 150000), (f(1), "baja", 90000)], ahora, {})
+    assert r["referencia"] == 100000 and r["veredicto"] == "real"
+    # solo 2 días de historial: en observación
+    r = analizar_producto(_fila(50000), [(f(2), "nuevo", 100000), (f(1), "baja", 50000)], ahora, {})
+    assert r["veredicto"] == "observacion"
+    # bajó solo 5 %: no sale
+    assert analizar_producto(_fila(95000), [(f(40), "nuevo", 100000), (f(1), "baja", 95000)], ahora, {}) is None
+    # el precio actual viene de una subida: no sale
+    assert analizar_producto(_fila(120000), [(f(40), "nuevo", 100000), (f(1), "sube", 120000)], ahora, {}) is None
+
+
+def test_vendedor_propio_y_vtex_prefiere_vendedor_por_defecto():
+    from rastreador.adaptadores.vtex import convertir
+    from rastreador.verificar import es_vendedor_propio
+    assert es_vendedor_propio("Cencosud - Colombia", ["Jumbo", "Cencosud"])
+    assert es_vendedor_propio("", ["Alkosto"])
+    assert not es_vendedor_propio("celucambio", ["Carulla", "Exito"])
+    prod = {"productName": "iPhone", "link": "https://x/p", "items": [{"itemId": "1", "sellers": [
+        {"sellerName": "celucambio", "sellerDefault": False, "commertialOffer": {"Price": 399900, "AvailableQuantity": 3}},
+        {"sellerName": "Carulla", "sellerDefault": True, "commertialOffer": {"Price": 2359900, "AvailableQuantity": 3}}]}]}
+    p = next(convertir(prod, "carulla"))
+    assert p.precio == 2359900 and p.vendedor == "Carulla"
+
+
+def test_sitio_publico_genera_paginas(tmp_path, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from rastreador import sitio
+    monkeypatch.setenv("GITHUB_REPOSITORY", "ana/rastreador")
+    ahora = datetime.now(timezone.utc)
+    f = lambda d: (ahora - timedelta(days=d)).strftime("%Y-%m-%dT%H:%M")
+    base = {"tienda": "olimpica", "tienda_nombre": "Olímpica", "marca": "Oster", "categoria": "Cocina",
+            "url": "https://www.olimpica.com/freidora/p", "imagen": "https://img/x.jpg", "vendedor": "Olimpica",
+            "precio_lista": 300000, "anunciado": 0.4, "minimo": True, "observado_dias": 40, "ahorro": 50000,
+            "inflado": None}
+    real = dict(base, id="1", slug="olimpica-1", nombre="Freidora <Oster> 5L", precio=180000, referencia=230000,
+                real=50000 / 230000, veredicto="real", fecha_bajada=f(1) + ":00Z",
+                historial=[[f(40), 230000], [f(1), 180000]])
+    infl = dict(base, id="2", slug="olimpica-2", nombre="Licuadora", precio=100000, referencia=140000, real=0.28,
+                veredicto="inflado", fecha_bajada=f(1) + ":00Z", minimo=False,
+                inflado={"fecha_subida": f(8) + ":00Z", "precio_antes_de_subir": 100000, "precio_inflado": 140000},
+                historial=[[f(40), 100000], [f(8), 140000], [f(1), 100000]])
+    stats = {"productos": 576571, "tiendas": 8, "generado": ahora.strftime("%Y-%m-%dT%H:%M:%SZ"), "dias_historial": 40}
+    res = sitio.generar([real, infl], stats, {"afiliados": {"olimpica": "https://afil.test/?u={url}"}}, tmp_path)
+    portada = (tmp_path / "index.html").read_text("utf-8")
+    assert "Freidora &lt;Oster&gt; 5L" in portada and "<Oster>" not in portada
+    assert "576.571 productos" in portada and "Rebajas que no lo son" in portada
+    pag = (tmp_path / "oferta" / "olimpica-1.html").read_text("utf-8")
+    assert "https://afil.test/?u=https%3A%2F%2Fwww.olimpica.com%2Ffreidora%2Fp" in pag
+    assert 'rel="nofollow sponsored noopener"' in pag and "og:image" in pag and "wa.me" in pag
+    assert "22 %" in pag and "<svg" in pag
+    assert "https://ana.github.io/rastreador/oferta/olimpica-1.html" in (tmp_path / "sitemap.xml").read_text()
+    assert (tmp_path / "oferta" / "olimpica-2.html").exists() and res["base"] == "https://ana.github.io/rastreador/"

@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tiendas:
-        description: "IDs separados por coma (vacío = todas las activas). Ej: d1,olimpica"
+        description: "IDs separados por coma (vacío = todas las activas). Ej: d1,olimpica. Escribe 'ninguna' para solo republicar el sitio"
         required: false
         default: ""
       sin_correo:
@@ -119,6 +119,8 @@ jobs:
           SMTP_USUARIO: ${{ secrets.SMTP_USUARIO }}
           SMTP_CLAVE: ${{ secrets.SMTP_CLAVE }}
           CORREO_DESTINO: ${{ secrets.CORREO_DESTINO }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CANAL: ${{ secrets.TELEGRAM_CANAL }}
         run: |
           if [ "${{ github.event.inputs.sin_correo }}" = "true" ]; then
             python -m rastreador publicar --sitio sitio --sin-correo

@@ -48,7 +48,7 @@ Para probar el correo: **Actions → Herramientas → Run workflow → correo-pr
 ### 4. Primera ejecución
 **Actions → Rastrear precios → Run workflow**. La primera ejecución tarda entre 30 y 90 minutos y crea la línea base. Las bajadas aparecen desde la segunda ejecución.
 
-Tu tablero queda en `https://TU-USUARIO.github.io/rastreador-precios/`. El enlace también aparece en cada correo.
+El sitio público queda en `https://TU-USUARIO.github.io/rastreador-precios/` y tu tablero personal en `https://TU-USUARIO.github.io/rastreador-precios/tablero/`. El enlace también aparece en cada correo.
 
 ---
 
@@ -69,6 +69,29 @@ Todo se ajusta editando `config.yaml` en GitHub (abre el archivo y haz clic en e
 - **Buscar producto** busca en una tienda o en todas a la vez y ordena del más barato al más caro. Toca un producto para ver su gráfica e historial.
 
 **Historial completo**: cada tienda tiene su base SQLite en **Releases → Bases de datos** (archivos `.db.gz`). Puedes descargarla y abrirla con [DB Browser for SQLite](https://sqlitebrowser.org). La tabla `cambios` registra cada subida y bajada con fecha y hora.
+
+---
+
+## Sitio público: Descuento Real
+Además de tu tablero personal (ahora en `/tablero/`), el repositorio publica un sitio para todo el mundo en la raíz de GitHub Pages. Muestra solo rebajas comprobadas contra el historial de precios:
+
+- **Comprobada ✅**: el precio de hoy es al menos 10 % menor que el precio usual de los 30 días previos, y el producto lleva 7 días o más en seguimiento.
+- **En observación**: bajó, pero aún no hay 7 días de historial.
+- **Inflada ❌**: el precio subió en esas semanas y la "rebaja" solo lo devuelve a donde estaba.
+- Cada oferta tiene su página con la gráfica del precio, un botón para compartir por WhatsApp y otro para ir a la tienda.
+- También genera `sitemap.xml` para Google.
+- Por defecto deja fuera a los vendedores externos del marketplace (`solo_vendedor_tienda`).
+
+Todo se ajusta en la sección `sitio` de `config.yaml`: nombre, lema, dominio, redes sociales, umbrales y enlaces de afiliado.
+
+**Canal de Telegram automático (opcional)**
+1. En Telegram, habla con @BotFather, crea un bot y copia el token.
+2. Crea tu canal y agrega el bot como administrador.
+3. En GitHub crea los secretos `TELEGRAM_BOT_TOKEN` (el token) y `TELEGRAM_CANAL` (por ejemplo `@descuentoreal`).
+
+Desde ahí, en cada revisión de precios se publican hasta 8 rebajas comprobadas nuevas, sin repetir.
+
+**Dominio propio**: compra el dominio y configúralo en **Settings → Pages → Custom domain**. Después pon la dirección en `sitio.url`.
 
 ---
 

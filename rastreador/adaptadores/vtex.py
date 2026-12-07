@@ -57,11 +57,14 @@ def convertir(prod, tienda):
             if precio <= 0:
                 continue
             disp = (co.get("AvailableQuantity") or 0) > 0 or co.get("IsAvailable") is True
-            ofertas.append((not disp, precio, co.get("ListPrice"), s.get("sellerName") or "", disp))
+            ofertas.append((not disp, not s.get("sellerDefault"), precio, co.get("ListPrice"),
+                            s.get("sellerName") or "", disp))
         if not ofertas:
             continue
-        ofertas.sort(key=lambda o: (o[0], o[1]))
-        _, precio, lista, vendedor, disp = ofertas[0]
+        # El precio que muestra la página es el del vendedor por defecto (la propia tienda casi siempre).
+        # Usarlo evita "bajadas" falsas cuando aparece o desaparece un vendedor del marketplace.
+        ofertas.sort(key=lambda o: (o[0], o[1], o[2]))
+        _, _, precio, lista, vendedor, disp = ofertas[0]
         nombre = prod.get("productName") or item.get("name") or ""
         nom_item = item.get("nameComplete") or item.get("name") or ""
         if len(prod.get("items") or []) > 1 and nom_item and nom_item.lower() not in nombre.lower():

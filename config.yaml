@@ -36,6 +36,30 @@ vigilados:
   #   precio_objetivo: 1500000
 
 # ---------------------------------------------------------------------
+#  Sitio público de descuentos verificados (se publica en GitHub Pages)
+# ---------------------------------------------------------------------
+sitio:
+  nombre: Descuento Real
+  lema: Rebajas comprobadas con el historial de precios.
+  url: ""                # vacío = https://<usuario>.github.io/<repositorio>/  (pon aquí tu dominio cuando lo tengas)
+  contacto: ""           # correo público para correcciones
+  telegram: ""           # enlace de tu canal, ej. https://t.me/descuentoreal
+  whatsapp: ""           # enlace de tu canal de WhatsApp
+  instagram: ""
+  umbral_real: 10        # % mínimo frente al precio usual para llamarla "comprobada"
+  dias_minimos: 7        # días de historial antes de dar el sello de comprobada
+  dias_referencia: 30    # ventana para calcular el precio usual
+  dias_vigencia: 10      # cuánto tiempo se muestra una rebaja si el precio no cambia
+  precio_minimo: 3000    # ignora productos más baratos que esto
+  excluir_categorias: [] # ej. [Licores, Cervezas]
+  solo_vendedor_tienda: true   # deja fuera a vendedores externos del marketplace (más confiable)
+  max_portada: 400
+  max_paginas_oferta: 1500
+  publicaciones_por_ejecucion: 8   # en tu canal de Telegram (si lo configuras)
+  publicar_en_observacion: false
+  afiliados: {}          # ej. alkosto: "https://red-de-afiliados.com/?u={url}"
+
+# ---------------------------------------------------------------------
 #  Comunidades de ofertas (canales públicos de Telegram)
 #  Se revisan cada 30 minutos. Te llega un correo cuando una publicación nueva
 #  coincide con tus "vigilados" (sus palabras) o con alguna de estas "palabras".
@@ -76,6 +100,7 @@ tiendas:
 
   - id: carulla
     nombre: Carulla
+    vendedores: [Carulla, Exito]     # nombres con que la tienda vende directamente
     tipo: vtex
     url: https://www.carulla.com
     activa: true
@@ -94,6 +119,7 @@ tiendas:
 
   - id: jumbo
     nombre: Jumbo
+    vendedores: [Jumbo, Cencosud]
     tipo: vtex
     url: https://www.jumbocolombia.com
     activa: true
