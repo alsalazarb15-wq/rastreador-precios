@@ -21,7 +21,7 @@ def mensaje(o, base_url):
     minimo = "\n🏆 Precio más bajo registrado" if o["minimo"] else ""
     return (f"<b>{html.escape(o['nombre'][:180])}</b>\n"
             f"🏷 <b>{pesos(o['precio'])}</b> en {html.escape(o['tienda_nombre'])}\n"
-            f"✅ {pct(o['real'])} menos que su precio usual ({pesos(o['referencia'])}){minimo}\n\n"
+            f"✅ Rebaja de verdad: {pct(o['real'])} menos que su precio usual ({pesos(o['referencia'])}){minimo}\n\n"
             f"<a href=\"{html.escape(enlace)}\">Ver historial y comprar</a>")
 
 

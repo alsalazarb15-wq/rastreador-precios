@@ -71,10 +71,10 @@ def dias_texto(d):
 
 def texto_veredicto(o):
     if o["veredicto"] == "real":
-        return f"Comprobado: {pct(o['real'])} menos que su precio usual del último mes ({pesos(o['referencia'])})."
+        return f"Rebaja de verdad: {pct(o['real'])} menos que su precio usual del último mes ({pesos(o['referencia'])})."
     if o["veredicto"] == "inflado":
         i = o["inflado"]
-        return (f"Rebaja inflada: subió de {pesos(i['precio_antes_de_subir'])} a {pesos(i['precio_inflado'])} "
+        return (f"Es cuento: subió de {pesos(i['precio_antes_de_subir'])} a {pesos(i['precio_inflado'])} "
                 f"el {fecha_larga(i['fecha_subida'])} y ahora vuelve a {pesos(o['precio'])}.")
     return (f"Bajó {pct(o['real'])} frente a {pesos(o['referencia'])}. Lo seguimos hace "
             f"{dias_texto(o['observado_dias'])}: aún en observación.")
@@ -95,7 +95,7 @@ def explicacion(o):
     else:
         partes.append(f"Empezamos a seguir este producto hace {dias_texto(o['observado_dias'])}. En ese tiempo lo vimos en "
                       f"{pesos(o['referencia'])} y el {fecha_larga(o['fecha_bajada'])} bajó a {pesos(o['precio'])}. "
-                      "Lo marcaremos como comprobado si el historial confirma que ese era su precio normal.")
+                      "Le daremos el sello de rebaja de verdad si el historial confirma que ese era su precio normal.")
     if o["minimo"]:
         partes.append("Es el precio más bajo que hemos registrado para este producto.")
     if o.get("anunciado") and o["precio_lista"]:
@@ -280,7 +280,7 @@ def portada(ofertas, inflados, stats, cfg):
     if destacada:
         o = destacada
         img = url_segura(o["imagen"])
-        titulo = "La rebaja comprobada más grande de hoy" if o["veredicto"] == "real" else "La bajada más grande que estamos observando"
+        titulo = "La rebaja de verdad más grande de hoy" if o["veredicto"] == "real" else "La bajada más grande que estamos observando"
         prueba = (f'<section class="prueba" aria-label="{e(titulo)}"><div class="prueba-izq">'
                   f'<p class="prueba-titulo">{e(titulo)}</p>'
                   + (f'<img class="prueba-img" src="{e(img)}" alt="" referrerpolicy="no-referrer" '
@@ -294,7 +294,7 @@ def portada(ofertas, inflados, stats, cfg):
                   f'{svg_grafico(o)}</div></div></section>')
     aviso_obs = ""
     if pocas_reales:
-        aviso_obs = ('<p class="nota">Una rebaja se marca como comprobada cuando tenemos al menos '
+        aviso_obs = ('<p class="nota">Una rebaja recibe el sello de rebaja de verdad cuando tenemos al menos '
                      f'{int(cfg.get("dias_minimos", 7))} días de historial del producto. Mientras se completa, '
                      'también mostramos las bajadas que estamos observando.</p>')
     chips = ['<button class="chip" type="button" aria-pressed="true" data-tienda="">Todas</button>']
@@ -303,7 +303,7 @@ def portada(ofertas, inflados, stats, cfg):
     filtros = (f'<section class="filtros" aria-label="Filtrar ofertas"><div class="envoltura" style="padding:0">'
                '<div class="filtros-fila">'
                '<input type="search" id="buscar" placeholder="Busca un producto o marca" aria-label="Buscar">'
-               '<select id="orden" aria-label="Ordenar"><option value="pct">Mayor descuento real</option>'
+               '<select id="orden" aria-label="Ordenar"><option value="pct">Mayor descuento de verdad</option>'
                '<option value="ahorro">Mayor ahorro en pesos</option><option value="fecha">Más recientes</option></select>'
                f'<label class="casilla"><input type="checkbox" id="obs" {"checked" if pocas_reales else ""}> '
                'Incluir bajadas en observación</label></div>'
@@ -317,7 +317,7 @@ def portada(ofertas, inflados, stats, cfg):
         items = "".join(
             f'<a class="inflado" href="oferta/{e(o["slug"])}.html"><strong>{e(o["nombre"])} ({e(o["tienda_nombre"])})</strong>'
             f'<span>{e(texto_veredicto(o))}</span></a>' for o in inflados[:12])
-        sec_inflados = (f'<section class="seccion"><h2>Rebajas que no lo son</h2>'
+        sec_inflados = (f'<section class="seccion"><h2>Esto es cuento</h2>'
                         '<p>El precio subió en las semanas previas y la "rebaja" solo lo devuelve a donde estaba. '
                         'Cada caso enlaza a su historial.</p>'
                         f'<div class="inflados">{items}</div></section>')
@@ -364,7 +364,7 @@ def pagina_metodo(cfg):
     u = int(cfg.get("umbral_real", 10))
     r = int(cfg.get("dias_referencia", 30))
     cuerpo = f"""<div class="envoltura"><article class="texto">
-<h1>Cómo verificamos una rebaja</h1>
+<h1>Cómo sabemos si es rebaja o cuento</h1>
 <p>Muchas "ofertas" comparan contra un precio anterior que nadie pagó. Nosotros comparamos contra precios que
 vimos con nuestros propios ojos, revisando las tiendas dos veces al día.</p>
 <h2>Lo que hacemos</h2>
@@ -373,9 +373,9 @@ vimos con nuestros propios ojos, revisando las tiendas dos veces al día.</p>
 <li>Cuando un precio baja, calculamos su <b>precio usual</b>: el precio que el producto tuvo la mayor parte del tiempo
 en los {r} días anteriores a la rebaja.</li>
 <li>Si el precio de hoy es al menos {u} % menor que ese precio usual, y llevamos {n} días o más siguiendo el producto,
-la marcamos como <b>comprobada</b>.</li>
+la marcamos como <b>rebaja de verdad</b>.</li>
 <li>Si el producto subió de precio en esas semanas y la "rebaja" solo lo devuelve a donde estaba, la marcamos como
-<b>rebaja inflada</b>.</li>
+<b>cuento</b>.</li>
 <li>Si llevamos menos de {n} días siguiéndolo, la mostramos como <b>en observación</b> hasta que el historial lo confirme.</li>
 </ol>
 <h2>Lo que no hacemos</h2>
@@ -445,7 +445,7 @@ def generar(ofertas, stats, cfg, dir_sitio):
         (dir_sitio / sub).mkdir(parents=True)
     shutil.copy(RAIZ_PROYECTO / "plantillas" / "estilo.css", dir_sitio / "assets" / "estilo.css")
     (dir_sitio / "index.html").write_text(
-        pagina(cfg, f"{cfg.get('nombre', 'Descuento Real')}: rebajas comprobadas en Colombia",
+        pagina(cfg, f"{cfg.get('nombre', 'Descuento Real')}: rebajas de verdad en Colombia",
                cfg.get("lema") or "Rebajas comprobadas con el historial de precios.",
                portada(validas[:max_portada], inflados, stats, cfg), "", "",
                (validas[0]["imagen"] if validas else "")), "utf-8")

@@ -351,7 +351,7 @@ def test_sitio_publico_genera_paginas(tmp_path, monkeypatch):
     res = sitio.generar([real, infl], stats, {"afiliados": {"olimpica": "https://afil.test/?u={url}"}}, tmp_path)
     portada = (tmp_path / "index.html").read_text("utf-8")
     assert "Freidora &lt;Oster&gt; 5L" in portada and "<Oster>" not in portada
-    assert "576.571 productos" in portada and "Rebajas que no lo son" in portada
+    assert "576.571 productos" in portada and "Esto es cuento" in portada
     pag = (tmp_path / "oferta" / "olimpica-1.html").read_text("utf-8")
     assert "https://afil.test/?u=https%3A%2F%2Fwww.olimpica.com%2Ffreidora%2Fp" in pag
     assert 'rel="nofollow sponsored noopener"' in pag and "og:image" in pag and "wa.me" in pag

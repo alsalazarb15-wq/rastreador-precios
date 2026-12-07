@@ -39,8 +39,8 @@ vigilados:
 #  Sitio público de descuentos verificados (se publica en GitHub Pages)
 # ---------------------------------------------------------------------
 sitio:
-  nombre: Descuento Real
-  lema: Rebajas comprobadas con el historial de precios.
+  nombre: ¿Rebaja o Cuento?
+  lema: Te decimos si la rebaja es de verdad, con el historial de precios como prueba.
   url: ""                # vacío = https://<usuario>.github.io/<repositorio>/  (pon aquí tu dominio cuando lo tengas)
   contacto: ""           # correo público para correcciones
   telegram: ""           # enlace de tu canal, ej. https://t.me/descuentoreal
