@@ -6,12 +6,19 @@ on:
       accion:
         description: "Qué hacer"
         type: choice
-        options: [correo-prueba, probar-url]
+        options: [correo-prueba, probar-url, ml-autorizar]
         default: correo-prueba
       url:
         description: "Para probar-url: enlace de un producto"
         required: false
         default: ""
+      codigo:
+        description: "Para ml-autorizar: el código TG-… que muestra la página después de autorizar"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
 
 jobs:
   herramienta:
@@ -29,9 +36,17 @@ jobs:
           SMTP_CLAVE: ${{ secrets.SMTP_CLAVE }}
           CORREO_DESTINO: ${{ secrets.CORREO_DESTINO }}
           URL: ${{ github.event.inputs.url }}
+          CODIGO: ${{ github.event.inputs.codigo }}
+          ML_CLIENT_ID: ${{ secrets.ML_CLIENT_ID }}
+          ML_CLIENT_SECRET: ${{ secrets.ML_CLIENT_SECRET }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           if [ "${{ github.event.inputs.accion }}" = "probar-url" ]; then
             python -m rastreador probar "$URL"
+          elif [ "${{ github.event.inputs.accion }}" = "ml-autorizar" ]; then
+            python -m rastreador ml-autorizar "$CODIGO" --datos datos
+            gh release view bd >/dev/null 2>&1 || gh release create bd --title "Bases de datos" --notes "Historial de precios."
+            gh release upload bd datos/_ml_token.enc --clobber
           else
             python -m rastreador correo-prueba
           fi

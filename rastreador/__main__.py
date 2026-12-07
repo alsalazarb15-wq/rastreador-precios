@@ -56,6 +56,8 @@ def cmd_tienda(cfg, a):
     limite = inicio + minutos * 60
     clase = ADAPTADORES[t["tipo"]]
     kwargs = {}
+    if t["tipo"] == "mercadolibre":
+        t = dict(t, _archivo_token=str(Path(a.datos) / "_ml_token.enc"))
     if t["tipo"] == "sitemap":
         kwargs["urls_vigiladas"] = [v["url"] for v in cfg.get("vigilados") or [] if v.get("url")]
     adaptador = clase(t, cliente, almacen, limite, hilos=hilos, **kwargs)
@@ -138,6 +140,15 @@ def cmd_probar(cfg, a):
     print(json.dumps(datos, ensure_ascii=False, indent=2) if datos else r.text[:600])
 
 
+def cmd_ml_autorizar(cfg, a):
+    from .mlauth import autorizar
+    from .publicar import url_base
+    redirect = a.redirect or (url_base(cfg) + "ml.html")
+    Path(a.datos).mkdir(parents=True, exist_ok=True)
+    t = autorizar(a.codigo, redirect, Path(a.datos) / "_ml_token.enc")
+    log.info("Mercado Libre autorizado (usuario %s). Token guardado cifrado.", t.get("user_id"))
+
+
 def cmd_correo_prueba(cfg, a):
     from . import alertas
     ok = alertas.enviar("✅ Prueba del rastreador de precios",
@@ -157,12 +168,14 @@ def main(argv=None):
     p.add_argument("--sin-correo", action="store_true"); p.add_argument("--vista-previa", default=None)
     pr = sub.add_parser("probar"); pr.add_argument("url")
     sub.add_parser("correo-prueba")
+    ml = sub.add_parser("ml-autorizar"); ml.add_argument("codigo"); ml.add_argument("--datos", default="datos")
+    ml.add_argument("--redirect", default=None)
     co = sub.add_parser("comunidades"); co.add_argument("--sitio", default="sitio")
     co.add_argument("--sin-correo", action="store_true")
     a = ap.parse_args(argv)
     cfg = cargar_config(a.config)
     {"matriz": cmd_matriz, "tienda": cmd_tienda, "publicar": cmd_publicar,
-     "probar": cmd_probar, "correo-prueba": cmd_correo_prueba, "comunidades": cmd_comunidades}[a.cmd](cfg, a)
+     "probar": cmd_probar, "correo-prueba": cmd_correo_prueba, "comunidades": cmd_comunidades, "ml-autorizar": cmd_ml_autorizar}[a.cmd](cfg, a)
 
 
 if __name__ == "__main__":

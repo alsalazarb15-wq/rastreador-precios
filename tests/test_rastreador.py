@@ -358,3 +358,14 @@ def test_sitio_publico_genera_paginas(tmp_path, monkeypatch):
     assert "22 %" in pag and "<svg" in pag
     assert "https://ana.github.io/rastreador/oferta/olimpica-1.html" in (tmp_path / "sitemap.xml").read_text()
     assert (tmp_path / "oferta" / "olimpica-2.html").exists() and res["base"] == "https://ana.github.io/rastreador/"
+
+
+def test_ml_token_cifrado(tmp_path, monkeypatch):
+    from rastreador import mlauth
+    monkeypatch.setenv("ML_CLIENT_SECRET", "secreto-de-prueba")
+    ruta = tmp_path / "_ml_token.enc"
+    mlauth.guardar(ruta, {"refresh_token": "TG-abc"})
+    assert b"TG-abc" not in ruta.read_bytes()
+    assert mlauth.cargar(ruta) == {"refresh_token": "TG-abc"}
+    monkeypatch.setenv("ML_CLIENT_SECRET", "otro")
+    assert mlauth.cargar(ruta) is None

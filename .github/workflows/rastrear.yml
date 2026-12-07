@@ -67,11 +67,21 @@ jobs:
             echo "Base anterior recuperada (rama datos)"
           fi
           if [ -f "datos/$T.db.gz" ]; then gunzip -f "datos/$T.db.gz"; fi
+      - name: Traer credencial de Mercado Libre
+        if: matrix.tienda == 'mercadolibre'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download bd -p "_ml_token.enc" -D datos 2>/dev/null || echo "Sin credencial guardada"
       - name: Rastrear ${{ matrix.tienda }}
         env:
           ML_CLIENT_ID: ${{ secrets.ML_CLIENT_ID }}
           ML_CLIENT_SECRET: ${{ secrets.ML_CLIENT_SECRET }}
         run: python -m rastreador tienda "${{ matrix.tienda }}" --datos datos
+      - name: Guardar credencial renovada de Mercado Libre
+        if: always() && matrix.tienda == 'mercadolibre'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: test -f datos/_ml_token.enc && gh release upload bd datos/_ml_token.enc --clobber || true
       - name: Comprimir
         if: always()
         run: test -f "datos/${{ matrix.tienda }}.db" && gzip -f "datos/${{ matrix.tienda }}.db" || true

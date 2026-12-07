@@ -174,8 +174,11 @@ tiendas:
     nombre: Mercado Libre
     tipo: mercadolibre
     sitio: MCO
+    vendedores: [""]          # en el sitio público cuenta toda tienda oficial
+    solo_tiendas_oficiales: true
     # Mercado Libre tiene millones de publicaciones: se rastrea por búsquedas y/o categorías.
-    busquedas: [air fryer, televisor 55, celular samsung, portatil]
-    categorias: []          # ej. [MCO1051]  (celulares)
-    resultados_por_busqueda: 500   # máximo que permite la API: 1000
-    activa: false           # actívala cuando tengas las credenciales (ver README)
+    busquedas: [celular, televisor, portatil, audifonos, freidora de aire, consola, nevera, lavadora,
+                colchon, tenis, reloj inteligente, tablet, aspiradora, cafetera, monitor]
+    categorias: []
+    resultados_por_busqueda: 1000  # máximo que permite la API
+    activa: false             # se activa cuando autorices la app (ver README)

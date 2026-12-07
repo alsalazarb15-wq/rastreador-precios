@@ -2,8 +2,9 @@
 
 Mercado Libre tiene millones de publicaciones de vendedores, así que no se barre completo:
 se rastrean las búsquedas y categorías que definas en config.yaml.
-Su API exige credenciales de una aplicación de desarrollador (gratis):
-  secretos ML_CLIENT_ID y ML_CLIENT_SECRET en GitHub (ver README).
+Su API exige una aplicación de desarrollador (gratis) autorizada una vez por el usuario:
+  secretos ML_CLIENT_ID y ML_CLIENT_SECRET + Herramientas → ml-autorizar (ver README).
+Por defecto solo trae tiendas oficiales (más confiable que vendedores particulares).
 """
 
 import logging
@@ -28,20 +29,15 @@ class MercadoLibre:
         self.sitio = cfg.get("sitio", "MCO")
 
     def _token(self):
-        cid, sec = os.environ.get("ML_CLIENT_ID"), os.environ.get("ML_CLIENT_SECRET")
-        if not cid or not sec:
-            return None
-        r = self.cliente.s.post(f"{API}/oauth/token", data={
-            "grant_type": "client_credentials", "client_id": cid, "client_secret": sec}, timeout=30)
-        if r.status_code != 200:
-            raise RuntimeError(f"Mercado Libre rechazó las credenciales: {r.status_code} {r.text[:200]}")
-        return r.json().get("access_token")
+        from ..mlauth import token_de_acceso
+        return token_de_acceso(self.cfg.get("_archivo_token") or "datos/_ml_token.enc")
 
     def recorrer(self):
         token = self._token()
         cab = {"Authorization": f"Bearer {token}"} if token else {}
         if not token:
             log.warning("mercadolibre: sin ML_CLIENT_ID/ML_CLIENT_SECRET; se intenta sin credenciales")
+        extra = "&official_store=all" if self.cfg.get("solo_tiendas_oficiales", True) else ""
         consultas = [("q", b) for b in self.cfg.get("busquedas") or []]
         consultas += [("category", c) for c in self.cfg.get("categorias") or []]
         tope = min(int(self.cfg.get("resultados_por_busqueda", 500)), 1000)
@@ -51,7 +47,7 @@ class MercadoLibre:
                     self.completo = False
                     return
                 url = (f"{API}/sites/{self.sitio}/search?{campo}={quote(str(valor))}"
-                       f"&offset={offset}&limit=50")
+                       f"&offset={offset}&limit=50{extra}")
                 datos, resp = self.cliente.json(url, headers=cab)
                 if not isinstance(datos, dict):
                     cod = resp.status_code if resp is not None else "sin conexión"
@@ -69,7 +65,8 @@ class MercadoLibre:
                         precio_lista=float(it["original_price"]) if it.get("original_price") else None,
                         url=it.get("permalink") or "",
                         disponible=(it.get("available_quantity") or 1) > 0,
-                        vendedor=str((it.get("seller") or {}).get("nickname") or (it.get("seller") or {}).get("id") or ""),
+                        vendedor=str(it.get("official_store_name") or (it.get("seller") or {}).get("nickname")
+                                     or (it.get("seller") or {}).get("id") or ""),
                         categoria=it.get("category_id") or "",
                         imagen=it.get("thumbnail") or "",
                     )

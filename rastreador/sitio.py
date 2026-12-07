@@ -420,6 +420,28 @@ el producto.</p>
                   "Condiciones de uso, enlaces de afiliado y datos personales.", cuerpo, "", "aviso-legal.html")
 
 
+def pagina_ml(cfg):
+    """Destino de la autorización de Mercado Libre: muestra el código para copiarlo."""
+    cuerpo = """<div class="envoltura"><article class="texto">
+<h1>Autorización de Mercado Libre</h1>
+<p id="estado">Buscando el código…</p>
+<p><code id="codigo" style="font-size:20px;background:#fff;padding:8px 12px;border-radius:8px;display:inline-block"></code></p>
+<p><button class="boton" type="button" id="copiar" hidden>Copiar código</button></p>
+<p class="nota">Pégalo en GitHub: Actions → Herramientas → Run workflow → acción <b>ml-autorizar</b>, campo
+<b>codigo</b>. El código vence en pocos minutos y sirve una sola vez.</p>
+</article></div>
+<script>
+const c = new URLSearchParams(location.search).get("code");
+const est = document.getElementById("estado");
+if (c) { document.getElementById("codigo").textContent = c; est.textContent = "Este es tu código:";
+  const b = document.getElementById("copiar"); b.hidden = false;
+  b.addEventListener("click", () => navigator.clipboard.writeText(c).then(() => b.textContent = "Copiado")); }
+else { est.textContent = "No llegó ningún código. Vuelve a abrir el enlace de autorización."; }
+</script>"""
+    return pagina(cfg, "Autorización de Mercado Libre", "Página técnica del rastreador.", cuerpo, "", "ml.html",
+                  extra_head='<meta name="robots" content="noindex">')
+
+
 def generar(ofertas, stats, cfg, dir_sitio):
     """ofertas: lista ya ordenada (mejor primero), incluye inflados."""
     from .verificar import puntaje
@@ -452,13 +474,14 @@ def generar(ofertas, stats, cfg, dir_sitio):
     for o in con_pagina:
         (dir_sitio / "oferta" / f"{o['slug']}.html").write_text(pagina_oferta(o, cfg), "utf-8")
     (dir_sitio / "como-verificamos.html").write_text(pagina_metodo(cfg), "utf-8")
+    (dir_sitio / "ml.html").write_text(pagina_ml(cfg), "utf-8")
     (dir_sitio / "aviso-legal.html").write_text(pagina_legal(cfg), "utf-8")
     urls = ["", "como-verificamos.html", "aviso-legal.html"] + [f"oferta/{o['slug']}.html" for o in con_pagina]
     (dir_sitio / "sitemap.xml").write_text(
         '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
         + "".join(f"<url><loc>{e(cfg['_base_url'] + u)}</loc></url>\n" for u in urls) + "</urlset>\n", "utf-8")
     (dir_sitio / "robots.txt").write_text(
-        f"User-agent: *\nAllow: /\nDisallow: /tablero/\nSitemap: {cfg['_base_url']}sitemap.xml\n", "utf-8")
+        f"User-agent: *\nAllow: /\nDisallow: /tablero/\nDisallow: /ml.html\nSitemap: {cfg['_base_url']}sitemap.xml\n", "utf-8")
     resumen = [{"slug": o["slug"], "tienda": o["tienda_nombre"], "nombre": o["nombre"], "precio": o["precio"],
                 "referencia": o["referencia"], "real": round(o["real"], 4), "veredicto": o["veredicto"],
                 "minimo": o["minimo"], "imagen": o["imagen"], "url_tienda": enlace_tienda(o, cfg)}

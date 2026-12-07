@@ -108,11 +108,19 @@ Los precios de Amazon suelen venir en dólares. Confirma el precio y las condici
 ---
 
 ## Mercado Libre (opcional)
-1. Entra a [developers.mercadolibre.com.co](https://developers.mercadolibre.com.co) con tu cuenta y crea una aplicación. Puedes poner cualquier URL de retorno, por ejemplo `https://github.com`.
-2. Copia el *Client ID* y el *Client Secret* en dos secretos del repositorio: `ML_CLIENT_ID` y `ML_CLIENT_SECRET`.
-3. En `config.yaml`, en la tienda `mercadolibre`, pon tus `busquedas` y cambia a `activa: true`.
+La API de Mercado Libre exige una aplicación de desarrollador que tú autorizas una vez. Por defecto se rastrean solo **tiendas oficiales**, con las búsquedas de `config.yaml`.
 
-Mercado Libre ha ido restringiendo su API de búsqueda. Si responde con error 403 aun con las credenciales, déjala desactivada.
+1. Entra a [developers.mercadolibre.com.co](https://developers.mercadolibre.com.co) → **Mis aplicaciones → Crear aplicación**.
+   - URI de redirección: `https://TU-USUARIO.github.io/rastreador-precios/ml.html`
+   - Permisos: lectura y acceso sin conexión (offline access).
+2. Copia el **App ID** y la **Secret Key** en los secretos `ML_CLIENT_ID` y `ML_CLIENT_SECRET`.
+3. Abre en el navegador (cambia `APP_ID`):
+   `https://auth.mercadolibre.com.co/authorization?response_type=code&client_id=APP_ID&redirect_uri=https://TU-USUARIO.github.io/rastreador-precios/ml.html`
+4. Acepta. La página `ml.html` te muestra un código `TG-…`: cópialo.
+5. En pocos minutos, antes de que venza: **Actions → Herramientas → Run workflow**, acción `ml-autorizar`, y pega el código.
+6. En `config.yaml`, pon `activa: true` en la tienda `mercadolibre`.
+
+El token se renueva solo en cada revisión. Se guarda cifrado con tu Secret Key en el release "bd".
 
 ---
 
