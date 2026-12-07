@@ -32,7 +32,8 @@ CREATE INDEX IF NOT EXISTS ix_pub_fecha ON publicaciones(fecha);
 """
 
 RE_PRECIO = re.compile(r"(US\$|USD\s*\$?|\$)\s?(\d[\d.,]*)\s*(USD|US|COP)?", re.I)
-RE_CUPON = re.compile(r"(?i:aplica[r]?|cup[oó]n|c[oó]digo)\W{0,6}([A-Z0-9]{5,20})\b")
+RE_CUPON = re.compile(r"(?i:aplica[r]?\s+(?:el\s+(?:cup[oó]n|c[oó]digo)\s+)?)\*?([A-Za-z0-9]{4,20})\b"
+                      r"|(?i:cup[oó]n|c[oó]digo)\W{0,6}([A-Z0-9]{5,20})\b")
 RE_HREF = re.compile(r'href="([^"]+)"')
 
 
@@ -45,6 +46,7 @@ def _limpiar(fragmento):
 def _titulo(texto):
     for linea in texto.splitlines():
         l = re.sub(r"#\w+", "", linea)
+        l = re.sub(r"^\W*(US\$|\$)\s?[\d.,]+\s*(USD|COP)?\s*-\s*", "", l.strip())
         l = re.sub(r"[^\w$.,%\"'()/+\- áéíóúñÁÉÍÓÚÑüÜ]", " ", l)
         l = re.sub(r"\s+", " ", l).strip(" -")
         if len(re.sub(r"[\W\d_]", "", l)) >= 6:
@@ -90,10 +92,13 @@ def parsear(html, canal):
         img = re.search(r"background-image:url\('([^']+)'\)", trozo)
         precio, moneda = precio_de(texto)
         cupon = RE_CUPON.search(texto)
+        cupon = (cupon.group(1) or cupon.group(2)) if cupon else ""
+        if alertas.normalizar(cupon) in {"para", "este", "esta", "cupon", "codigo", "descuento", "promo", "tarjeta"}:
+            cupon = ""
         salida.append({
             "id": ident, "canal": canal, "numero": numero, "fecha": fecha, "texto": texto[:1500],
             "titulo": _titulo(texto), "precio": precio, "moneda": moneda,
-            "cupon": cupon.group(1) if cupon else "",
+            "cupon": cupon,
             "enlace": enlaces[0] if enlaces else f"https://t.me/{ident}",
             "imagen": img.group(1) if img else "",
         })

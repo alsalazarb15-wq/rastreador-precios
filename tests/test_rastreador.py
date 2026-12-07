@@ -258,3 +258,12 @@ def test_comunidades_avisa_solo_lo_nuevo_y_coincidente(tmp_path):
     exportar(ruta, destino, dias=10000)
     datos = json.loads(destino.read_text("utf-8"))
     assert {d["id"] for d in datos} == {"c/10", "c/11", "c/12", "c/13"}
+
+
+def test_titulo_y_cupon_minuscula():
+    from rastreador.comunidades import parsear
+    html = _post("c", 1, '#Calzado<br/><br/>💰$147970 COP - Tenis adidas Duramo 🛍<br/><br/>Aplicar natilla para obtener el descuento')
+    html += _post("c", 2, 'App Samsung A57<br/>Aplicar *SPOWER y VISA* para obtener el descuento')
+    a, b = parsear(html, "c")
+    assert a["titulo"].startswith("Tenis adidas Duramo") and a["cupon"] == "natilla" and a["precio"] == 147970
+    assert b["cupon"] == "SPOWER"
