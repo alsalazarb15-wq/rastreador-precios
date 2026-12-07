@@ -144,8 +144,16 @@ jobs:
           git add -A
           git commit -qm "Datos $(date -u +%Y-%m-%dT%H:%MZ)"
           git push -qf "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" datos
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      # Publicar el tablero. Si GitHub Pages no está activado (Settings → Pages → GitHub Actions),
+      # se avisa pero la ejecución no se marca como fallida: los datos y el correo ya quedaron listos.
+      - id: pages
+        uses: actions/configure-pages@v5
+        continue-on-error: true
+      - if: steps.pages.outcome == 'success'
+        uses: actions/upload-pages-artifact@v3
         with: { path: sitio }
       - id: deploy
+        if: steps.pages.outcome == 'success'
         uses: actions/deploy-pages@v4
+      - if: steps.pages.outcome != 'success'
+        run: echo "::warning::El tablero no se publicó porque GitHub Pages no está activado. Ve a Settings → Pages → Source → GitHub Actions."
