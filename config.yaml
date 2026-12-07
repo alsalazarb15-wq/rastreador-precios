@@ -36,6 +36,24 @@ vigilados:
   #   precio_objetivo: 1500000
 
 # ---------------------------------------------------------------------
+#  Comunidades de ofertas (canales públicos de Telegram)
+#  Se revisan cada 30 minutos. Te llega un correo cuando una publicación nueva
+#  coincide con tus "vigilados" (sus palabras) o con alguna de estas "palabras".
+#  Cada línea de "palabras" es una búsqueda: todas sus palabras deben aparecer.
+# ---------------------------------------------------------------------
+comunidades:
+  palabras:
+    - air fryer
+    - freidora aire
+    # - monitor samsung
+    # - [iphone, 16]
+  canales:
+    - nombre: PROMOCAJITA
+      canal: cajitatech        # t.me/cajitatech
+    - nombre: Ofertu
+      canal: ofertu            # t.me/ofertu
+
+# ---------------------------------------------------------------------
 #  Tiendas
 #  tipo: vtex     -> catálogo completo vía API pública de VTEX (rápido)
 #  tipo: sitemap  -> recorre el mapa del sitio y lee cada página de producto

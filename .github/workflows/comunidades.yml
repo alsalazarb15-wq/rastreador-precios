@@ -1,0 +1,44 @@
+name: Comunidades de ofertas
+
+on:
+  schedule:
+    - cron: "7,37 * * * *"     # cada 30 minutos
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: comunidades
+  cancel-in-progress: false
+
+jobs:
+  leer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -r requirements.txt
+      - name: Traer publicaciones guardadas
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p sitio/bd
+          gh release download bd -p "_comunidades.db.gz" -D sitio/bd 2>/dev/null || echo "Primera vez"
+      - name: Leer canales y avisar
+        env:
+          SMTP_SERVIDOR: ${{ secrets.SMTP_SERVIDOR }}
+          SMTP_PUERTO: ${{ secrets.SMTP_PUERTO }}
+          SMTP_USUARIO: ${{ secrets.SMTP_USUARIO }}
+          SMTP_CLAVE: ${{ secrets.SMTP_CLAVE }}
+          CORREO_DESTINO: ${{ secrets.CORREO_DESTINO }}
+        run: python -m rastreador comunidades --sitio sitio
+      - name: Guardar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view bd >/dev/null 2>&1 || gh release create bd --title "Bases de datos" \
+            --notes "Historial completo de precios por tienda (SQLite comprimido). Se actualiza en cada ejecución."
+          gh release upload bd sitio/bd/_comunidades.db.gz --clobber

@@ -59,6 +59,7 @@
   <div class="tabs" role="tablist">
     <button class="tab" role="tab" aria-selected="true" data-tab="bajadas">Bajadas</button>
     <button class="tab" role="tab" aria-selected="false" data-tab="buscar">Buscar producto</button>
+    <button class="tab" role="tab" aria-selected="false" data-tab="comunidades">Comunidades</button>
   </div>
 
   <section id="v-bajadas">
@@ -85,6 +86,14 @@
     </div>
     <div class="mut peq" id="s-cuenta" style="margin:0 6px 8px"></div>
     <div class="lista" id="s-lista"></div>
+  </section>
+  <section id="v-comunidades" hidden>
+    <div class="filtros">
+      <input type="search" id="c-texto" placeholder="Filtrar ofertas: monitor, freidora, cupón…">
+      <select id="c-fuente"><option value="">Todas las comunidades</option></select>
+    </div>
+    <div class="mut peq" id="c-cuenta" style="margin:0 6px 8px"></div>
+    <div class="lista" id="c-lista"></div>
   </section>
 </main>
 
@@ -307,11 +316,48 @@
     });
   }
 
+  // ---------- comunidades ----------
+  let comunidades = null;
+  async function cargarComunidades() {
+    if (!comunidades) {
+      comunidades = await json("datos/comunidades.json").catch(() => []);
+      [...new Set(comunidades.map(c => c.c))].forEach(n => { const o = el("option", "", n); o.value = n; $("c-fuente").appendChild(o); });
+    }
+    pintarComunidades();
+  }
+  function pintarComunidades() {
+    const palabras = norm($("c-texto").value).split(/\s+/).filter(Boolean), fuente = $("c-fuente").value;
+    const r = (comunidades || []).filter(c => (!fuente || c.c === fuente) && palabras.every(w => norm(c.x + " " + c.t).includes(w)));
+    const lista = $("c-lista"); lista.textContent = "";
+    $("c-cuenta").textContent = `${r.length.toLocaleString("es-CO")} publicaciones de los últimos 7 días`;
+    if (!r.length) lista.appendChild(el("div", "vacio", comunidades && comunidades.length ? "Nada con ese filtro." : "Aún no hay publicaciones guardadas."));
+    r.slice(0, 150).forEach(c => {
+      const it = el("div", "item");
+      const izq = el("div");
+      const u = segura(c.u);
+      const nom = u ? el("a", "nom", c.t) : el("div", "nom", c.t);
+      if (u) { nom.href = u; nom.target = "_blank"; nom.rel = "noopener"; nom.style.color = "inherit"; nom.style.display = "block"; }
+      izq.appendChild(nom);
+      let meta = `${c.c} · ${fechaCol(c.f)}`;
+      izq.appendChild(el("div", "mut peq", meta));
+      if (c.k) izq.appendChild(el("span", "badge b-min", "cupón " + c.k));
+      const der = el("div", "pre");
+      if (c.p) der.appendChild(el("b", "", c.m === "USD" ? "US$" + c.p.toLocaleString("en-US") : fmt(c.p)));
+      it.append(izq, der);
+      it.style.cursor = "default";
+      lista.appendChild(it);
+    });
+  }
+  ["c-texto", "c-fuente"].forEach(id => $(id).addEventListener("input", pintarComunidades));
+  if (location.hash === "#comunidades") setTimeout(() => document.querySelector("[data-tab=comunidades]").click(), 0);
+
   // ---------- eventos ----------
   document.querySelectorAll(".tab[data-tab]").forEach(b => b.addEventListener("click", () => {
     document.querySelectorAll(".tab[data-tab]").forEach(x => x.setAttribute("aria-selected", x === b));
     $("v-bajadas").hidden = b.dataset.tab !== "bajadas";
     $("v-buscar").hidden = b.dataset.tab !== "buscar";
+    $("v-comunidades").hidden = b.dataset.tab !== "comunidades";
+    if (b.dataset.tab === "comunidades") cargarComunidades();
   }));
   ["b-texto", "b-tienda", "b-orden", "b-min", "b-hist"].forEach(id => $(id).addEventListener("input", () => pintarBajadas(true)));
   $("b-mas").addEventListener("click", () => { visibles += POR_PAGINA; pintarBajadas(false); });

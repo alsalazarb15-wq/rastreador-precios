@@ -4,6 +4,7 @@
   python -m rastreador publicar --sitio sitio         -> tablero + correo
   python -m rastreador probar <url>                   -> muestra qué precio se lee de una página
   python -m rastreador correo-prueba                  -> envía un correo de prueba
+  python -m rastreador comunidades --sitio sitio      -> lee PROMOCAJITA, Ofertu… y avisa
 """
 
 import argparse
@@ -87,6 +88,40 @@ def cmd_publicar(cfg, a):
         log.info("Vista previa del correo en %s", a.vista_previa)
 
 
+def cmd_comunidades(cfg, a):
+    from . import alertas
+    from .comunidades import Comunidades, correo_html
+    from .publicar import url_tablero
+    cc = cfg.get("comunidades") or {}
+    canales = [c for c in cc.get("canales") or [] if c.get("activa", True)]
+    if not canales:
+        log.info("No hay comunidades configuradas")
+        return
+    Path(a.sitio, "bd").mkdir(parents=True, exist_ok=True)
+    com = Comunidades(Path(a.sitio) / "bd" / "_comunidades.db.gz", Cliente(intervalo=1.0, hilos=1))
+    for c in canales:
+        try:
+            com.leer_canal(c.get("nombre", c["canal"]), c["canal"])
+        except Exception as e:
+            log.error("%s: %s", c["canal"], e)
+    coinciden, todas = com.pendientes(cfg.get("vigilados") or [], cc.get("palabras") or [])
+    log.info("Comunidades: %d publicaciones nuevas, %d coinciden con lo que vigilas",
+             len(todas), len(coinciden))
+    enviado = True
+    if coinciden and not a.sin_correo:
+        try:
+            primero = coinciden[0]["titulo"][:60]
+            asunto = (f"📣 {primero}" if len(coinciden) == 1
+                      else f"📣 {len(coinciden)} ofertas de comunidades para ti")
+            alertas.enviar(asunto, correo_html(coinciden, url_tablero()))
+        except Exception as e:
+            log.error("No se pudo enviar el correo: %s", e)
+            enviado = False
+    if enviado:
+        com.marcar_avisadas(todas)
+    com.cerrar()
+
+
 def cmd_probar(cfg, a):
     from .extraer import extraer_producto
     cliente = Cliente(intervalo=0, reintentos=1)
@@ -122,10 +157,12 @@ def main(argv=None):
     p.add_argument("--sin-correo", action="store_true"); p.add_argument("--vista-previa", default=None)
     pr = sub.add_parser("probar"); pr.add_argument("url")
     sub.add_parser("correo-prueba")
+    co = sub.add_parser("comunidades"); co.add_argument("--sitio", default="sitio")
+    co.add_argument("--sin-correo", action="store_true")
     a = ap.parse_args(argv)
     cfg = cargar_config(a.config)
     {"matriz": cmd_matriz, "tienda": cmd_tienda, "publicar": cmd_publicar,
-     "probar": cmd_probar, "correo-prueba": cmd_correo_prueba}[a.cmd](cfg, a)
+     "probar": cmd_probar, "correo-prueba": cmd_correo_prueba, "comunidades": cmd_comunidades}[a.cmd](cfg, a)
 
 
 if __name__ == "__main__":

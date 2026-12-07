@@ -204,3 +204,57 @@ def test_coincidencia_sin_tildes():
     assert alertas.coincide({"palabras": ["oster", "freidora"]}, b)
     assert not alertas.coincide({"palabras": ["oster"], "tiendas": ["d1"]}, b)
     assert alertas.coincide({"url": "https://x/p?utm=1"}, b)
+
+
+# ---------------- comunidades (Telegram) ----------------
+def _post(canal, n, texto_html, hora="2026-12-06T20:12:01+00:00"):
+    return (f'<div class="tgme_widget_message_wrap js-widget_message_wrap"><div class="tgme_widget_message '
+            f'js-widget_message" data-post="{canal}/{n}" data-view="x">'
+            f'<a class="tgme_widget_message_photo_wrap" style="width:800px;background-image:url(\'https://cdn4.telesco.pe/file/{n}.jpg\')"></a>'
+            f'<div class="tgme_widget_message_text js-message_text" dir="auto">{texto_html}</div>'
+            f'<div class="tgme_widget_message_footer"><a class="tgme_widget_message_date" href="https://t.me/{canal}/{n}">'
+            f'<time datetime="{hora}" class="time">20:12</time></a></div></div></div>')
+
+
+def test_parsear_telegram():
+    from rastreador.comunidades import parsear
+    html = (_post("cajitatech", 87050, '<i class="emoji">🖥</i> <a href="?q=%23Monitor">#Monitor</a><br/>'
+                  '<b>💰 $207 USD</b> - Monitor Samsung 27&quot; ViewFinity S7 4K<br/>'
+                  '🛍 Aplicar <b>BANCOLMARTES</b> para obtener el descuento<br/>Oferta ➡ '
+                  '<a href="https://pccajita.link/aqa1la" target="_blank">https://pccajita.link/aqa1la</a>')
+            + _post("ofertu", 8440, 'kit de Pilates para entrenamientos<br/><br/>💰 $ 30.818<br/>¡Envío Prime!<br/>'
+                    '<a href="https://joylink.io/amazon/pilates">Ir a oferta</a>'))
+    a, b = parsear(html, "x")
+    assert a["id"] == "cajitatech/87050" and a["numero"] == 87050
+    assert (a["precio"], a["moneda"], a["cupon"]) == (207, "USD", "BANCOLMARTES")
+    assert a["enlace"] == "https://pccajita.link/aqa1la" and "Samsung" in a["titulo"]
+    assert a["fecha"] == "2026-12-06T20:12:01Z" and a["imagen"].endswith("87050.jpg")
+    assert (b["precio"], b["moneda"], b["cupon"]) == (30818, "COP", "")
+    assert b["titulo"].startswith("kit de Pilates")
+
+
+def test_comunidades_avisa_solo_lo_nuevo_y_coincidente(tmp_path):
+    from rastreador.comunidades import Comunidades, exportar
+    pag1 = _post("c", 10, "Freidora de aire Oster 5L<br/>$ 249.900") + _post("c", 11, "Taladro Bosch<br/>$ 199.000")
+    cli = ClienteFalso({}, {"https://t.me/s/c": pag1})
+    ruta = tmp_path / "_comunidades.db.gz"
+    com = Comunidades(ruta, cli)
+    com.leer_canal("Comunidad", "c")
+    coinciden, todas = com.pendientes([], ["freidora aire"])
+    assert coinciden == [] and todas == []       # primera vez: línea base, sin avisos
+    com.cerrar()
+    pag2 = pag1 + _post("c", 12, "AIR FRYER Kalley 4L<br/>💰 $ 179.900") + _post("c", 13, "Celular Xiaomi<br/>$ 599.000")
+    cli = ClienteFalso({}, {"https://t.me/s/c": pag2})
+    com = Comunidades(ruta, cli)
+    assert com.leer_canal("Comunidad", "c") == 2
+    vig = [{"nombre": "Air fryer", "palabras": ["air", "fryer"]}]
+    coinciden, todas = com.pendientes(vig, ["freidora aire"])
+    assert [c["id"] for c in coinciden] == ["c/12"] and coinciden[0]["motivo"] == "Air fryer"
+    assert len(todas) == 2
+    com.marcar_avisadas(todas)
+    assert com.pendientes(vig, [])[1] == []
+    com.cerrar()
+    destino = tmp_path / "comunidades.json"
+    exportar(ruta, destino, dias=10000)
+    datos = json.loads(destino.read_text("utf-8"))
+    assert {d["id"] for d in datos} == {"c/10", "c/11", "c/12", "c/13"}

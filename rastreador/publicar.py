@@ -42,6 +42,8 @@ def _abrir_bases(dir_bd, tmp):
     bases = {}
     for gz in sorted(Path(dir_bd).glob("*.db.gz")):
         tienda = gz.name[:-6]
+        if tienda.startswith("_"):        # _comunidades y otros archivos auxiliares
+            continue
         destino = Path(tmp) / f"{tienda}.db"
         with gzip.open(gz, "rb") as f, open(destino, "wb") as g:
             shutil.copyfileobj(f, g)
@@ -206,6 +208,8 @@ def publicar(dir_sitio, cfg, plantilla=None, enviar=True):
         if not bases:
             log.warning("No hay bases de datos todavía en %s/bd", dir_sitio)
         exportar(bases, nombres, dir_sitio, cfg.get("alertas") or {})
+        from .comunidades import exportar as exportar_comunidades
+        exportar_comunidades(dir_sitio / "bd" / "_comunidades.db.gz", dir_sitio / "datos" / "comunidades.json")
         res = correo(bases, nombres, dir_sitio, cfg, enviar=enviar)
         for con in bases.values():
             con.close()

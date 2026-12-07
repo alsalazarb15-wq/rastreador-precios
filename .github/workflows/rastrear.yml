@@ -131,6 +131,7 @@ jobs:
         run: |
           gh release view bd >/dev/null 2>&1 || gh release create bd --title "Bases de datos" \
             --notes "Historial completo de precios por tienda (SQLite comprimido). Se actualiza en cada ejecución."
+          rm -f sitio/bd/_comunidades.db.gz   # la actualiza su propio flujo (comunidades.yml)
           gh release upload bd sitio/bd/*.db.gz --clobber
           rm -rf sitio/bd
       - name: Guardar en la rama "datos"

@@ -72,6 +72,17 @@ Todo se ajusta editando `config.yaml` en GitHub (abre el archivo y haz clic en e
 
 ---
 
+## Comunidades de ofertas (PROMOCAJITA, Ofertu)
+Cada 30 minutos el rastreador lee los canales públicos de Telegram de estas comunidades (t.me/cajitatech y t.me/ofertu). Ahí publican descuentos de Amazon, cupones bancarios y ofertas locales.
+
+- **Correo inmediato** cuando una publicación nueva coincide con tus `vigilados` o con las `palabras` de la sección `comunidades` de `config.yaml`.
+- **Pestaña "Comunidades"** en el tablero, con lo publicado en los últimos 7 días. Esta pestaña se actualiza en cada revisión de precios.
+- Para agregar otra comunidad que tenga canal público de Telegram, añádela en `comunidades → canales` con el nombre del canal (lo que va después de `t.me/`).
+
+Los precios de Amazon suelen venir en dólares. Confirma el precio y las condiciones en la tienda antes de comprar.
+
+---
+
 ## Mercado Libre (opcional)
 1. Entra a [developers.mercadolibre.com.co](https://developers.mercadolibre.com.co) con tu cuenta y crea una aplicación. Puedes poner cualquier URL de retorno, por ejemplo `https://github.com`.
 2. Copia el *Client ID* y el *Client Secret* en dos secretos del repositorio: `ML_CLIENT_ID` y `ML_CLIENT_SECRET`.
