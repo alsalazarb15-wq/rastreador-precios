@@ -1,0 +1,149 @@
+{
+ "generado": "2026-12-12T14:32:28Z",
+ "tiendas": [
+  {
+   "id": "alkosto",
+   "nombre": "Alkosto",
+   "productos": 20090,
+   "bajadas_24h": 642,
+   "ultima": {
+    "fecha": "2026-12-12T12:25:37Z",
+    "vistos": 9953,
+    "nuevos": 0,
+    "bajas": 483,
+    "subidas": 159,
+    "errores": 0,
+    "segundos": 3506.4,
+    "completo": 1,
+    "nota": ""
+   },
+   "partes": 1
+  },
+  {
+   "id": "carulla",
+   "nombre": "Carulla",
+   "productos": 426918,
+   "bajadas_24h": 3499,
+   "ultima": {
+    "fecha": "2026-12-12T12:25:38Z",
+    "vistos": 420655,
+    "nuevos": 96,
+    "bajas": 1164,
+    "subidas": 2217,
+    "errores": 0,
+    "segundos": 7577.4,
+    "completo": 1,
+    "nota": ""
+   },
+   "partes": 11
+  },
+  {
+   "id": "d1",
+   "nombre": "D1",
+   "productos": 1517,
+   "bajadas_24h": 18,
+   "ultima": {
+    "fecha": "2026-12-12T12:25:35Z",
+    "vistos": 1504,
+    "nuevos": 1,
+    "bajas": 17,
+    "subidas": 5,
+    "errores": 0,
+    "segundos": 65.1,
+    "completo": 1,
+    "nota": ""
+   },
+   "partes": 1
+  },
+  {
+   "id": "falabella",
+   "nombre": "Falabella",
+   "productos": 83075,
+   "bajadas_24h": 0,
+   "ultima": {
+    "fecha": "2026-12-12T12:25:37Z",
+    "vistos": 5429,
+    "nuevos": 5429,
+    "bajas": 0,
+    "subidas": 0,
+    "errores": 0,
+    "segundos": 4901.7,
+    "completo": 1,
+    "nota": ""
+   },
+   "partes": 3
+  },
+  {
+   "id": "homecenter",
+   "nombre": "Homecenter",
+   "productos": 145627,
+   "bajadas_24h": 0,
+   "ultima": {
+    "fecha": "2026-12-12T12:25:40Z",
+    "vistos": 11740,
+    "nuevos": 11740,
+    "bajas": 0,
+    "subidas": 0,
+    "errores": 0,
+    "segundos": 4213.9,
+    "completo": 1,
+    "nota": ""
+   },
+   "partes": 4
+  },
+  {
+   "id": "jumbo",
+   "nombre": "Jumbo",
+   "productos": 49928,
+   "bajadas_24h": 1285,
+   "ultima": {
+    "fecha": "2026-12-12T12:25:37Z",
+    "vistos": 49053,
+    "nuevos": 49,
+    "bajas": 734,
+    "subidas": 145,
+    "errores": 0,
+    "segundos": 881.7,
+    "completo": 0,
+    "nota": "Recorrido parcial (tiempo agotado o páginas que fallaron) · 1 peticiones fallidas"
+   },
+   "partes": 2
+  },
+  {
+   "id": "ktronix",
+   "nombre": "Ktronix",
+   "productos": 8229,
+   "bajadas_24h": 399,
+   "ultima": {
+    "fecha": "2026-12-12T12:25:36Z",
+    "vistos": 8109,
+    "nuevos": 41,
+    "bajas": 398,
+    "subidas": 128,
+    "errores": 0,
+    "segundos": 2876.8,
+    "completo": 1,
+    "nota": ""
+   },
+   "partes": 1
+  },
+  {
+   "id": "olimpica",
+   "nombre": "Olímpica",
+   "productos": 53496,
+   "bajadas_24h": 2842,
+   "ultima": {
+    "fecha": "2026-12-12T12:25:36Z",
+    "vistos": 51788,
+    "nuevos": 15,
+    "bajas": 1713,
+    "subidas": 1496,
+    "errores": 0,
+    "segundos": 781.5,
+    "completo": 1,
+    "nota": ""
+   },
+   "partes": 2
+  }
+ ]
+}
