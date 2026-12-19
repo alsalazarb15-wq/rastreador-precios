@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /tablero/
+Disallow: /ml.html
+Sitemap: https://alsalazarb15-wq.github.io/rastreador-precios/sitemap.xml
